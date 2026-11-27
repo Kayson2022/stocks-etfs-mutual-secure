@@ -9372,7 +9372,7 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                     }
                 }
                 this.showLoading(false);
-                this.showRefreshStatus(type, stats);
+                this.showRefreshStatus(type, stats, itemsToRefresh);
                 await this.saveData();
                 const currentSortMode = this.elements.portfolioSort ? this.elements.portfolioSort.value : 'performance';
                 const tabMatchesType = (type === 'stock' && this.currentTab === 'stocks') || (type === 'fund' && this.currentTab === 'funds');
@@ -11158,12 +11158,117 @@ getOldestTransactionDate(item) {
                 this.renderContent();
                 this.showSuccess(`✅ Moved ${stockToMove.symbol} to portfolio!`);
             }
-            showRefreshStatus(type, stats) {
+            showRefreshStatus(type, stats, items) {
+                if (type === 'stock' && Array.isArray(items) && items.length) {
+                    try { this.showScanResultsModal(items); } catch (e) { console.error('[ScanResults]', e); }
+                }
                 const statusDiv = this.elements.refreshStatusPopup;
                 if (!statusDiv) return;
                 statusDiv.innerHTML = `Refreshed ${stats.success} ${type}(s). ✅ ${stats.gains} gained, 🔻${stats.losses} lost. Failed: ${stats.failed}.` + (stats.fallback ? ` <span style="opacity:.85;">(${stats.fallback} via Yahoo fallback)</span>` : '');
                 statusDiv.style.display = 'block';
                 setTimeout(() => { statusDiv.style.display = 'none'; }, 15000);
+            }
+
+            // ── Scan results popup: every refreshed stock, split into Gainers / Losers ──
+            // Each row: rank, symbol, CP (current price), today's $ on your shares, today's %.
+            showScanResultsModal(items) {
+                const esc = (v) => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+                const seen = new Set();
+                const rows = [];
+                for (const it of items) {
+                    const sym = String(it.symbol || '').toUpperCase();
+                    if (!sym || seen.has(sym)) continue;
+                    seen.add(sym);
+                    const price = Number(it.price) || 0;
+                    let pct = Number(it.changePercent);
+                    if (!isFinite(pct)) pct = 0;
+                    let shares = 0;
+                    try { shares = this.calculateTransactionStats(it.transactions || [], price).totalSharesOwned || 0; } catch (e) {}
+                    const usd = (Number(it.change) || 0) * shares;
+                    rows.push({ sym, pct, usd, price });
+                }
+                const gainers = rows.filter(r => r.pct >= 0.005).sort((a, b) => b.pct - a.pct);
+                const losers  = rows.filter(r => r.pct <= -0.005).sort((a, b) => a.pct - b.pct);
+                const flat    = rows.length - gainers.length - losers.length;
+                const sumG = gainers.reduce((t, r) => t + r.usd, 0);
+                const sumL = losers.reduce((t, r) => t + r.usd, 0);
+                const money = (v) => (v < 0 ? '-' : '+') + '$' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                const cp = (v) => '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                const pctTxt = (v) => (v > 0 ? '+' : '') + v.toFixed(2) + '%';
+                const TOP = 10;
+                const list = (arr, cls) => arr.length
+                    ? arr.map((r, i) => `<div class="scanr-row ${cls}${i >= TOP ? ' scanr-more' : ''}">
+                            <span class="scanr-rank">${i + 1}</span>
+                            <span class="scanr-sym">${esc(r.sym)}</span>
+                            <span class="scanr-cp">${r.price ? cp(r.price) : '—'}</span>
+                            <span class="scanr-usd">${r.usd ? money(r.usd) : ''}</span>
+                            <span class="scanr-pct">${pctTxt(r.pct)}</span>
+                        </div>`).join('') + (arr.length > TOP ? `<button class="scanr-showall">Show all ${arr.length}</button>` : '')
+                    : '<div class="scanr-empty">None</div>';
+                const time = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+                document.getElementById('scanr-overlay')?.remove();
+                const ov = document.createElement('div');
+                ov.id = 'scanr-overlay';
+                ov.innerHTML = `
+                  <div class="scanr-box" role="dialog" aria-modal="true" aria-label="Scan results">
+                    <div class="scanr-head">
+                      <div>
+                        <div class="scanr-title">📡 Scan Results</div>
+                        <div class="scanr-sub">${time} · ${rows.length} stocks · ${gainers.length} up · ${losers.length} down${flat ? ' · ' + flat + ' flat' : ''}</div>
+                      </div>
+                      <button class="scanr-x" aria-label="Close">✕</button>
+                    </div>
+                    <div class="scanr-bar" title="${gainers.length} up / ${losers.length} down">
+                      <span class="up" style="flex:${gainers.length || 0}"></span><span class="dn" style="flex:${losers.length || 0}"></span><span class="fl" style="flex:${flat || 0}"></span>
+                    </div>
+                    <div class="scanr-tabs">
+                      <button class="scanr-tab up active" data-col="up">▲ Gainers (${gainers.length})</button>
+                      <button class="scanr-tab dn" data-col="dn">▼ Losers (${losers.length})</button>
+                    </div>
+                    <div class="scanr-cols" data-show="up">
+                      <section class="scanr-col" data-col="up">
+                        <div class="scanr-col-head up"><span>▲ Gainers (${gainers.length})</span><span class="scanr-usd">${money(sumG)}</span></div>
+                        <div class="scanr-row scanr-hdr"><span></span><span>Symbol</span><span>CP</span><span>Today $</span><span>%</span></div>
+                        <div class="scanr-list">${list(gainers, 'up')}</div>
+                      </section>
+                      <section class="scanr-col" data-col="dn">
+                        <div class="scanr-col-head dn"><span>▼ Losers (${losers.length})</span><span class="scanr-usd">${losers.length ? money(sumL) : ''}</span></div>
+                        <div class="scanr-row scanr-hdr"><span></span><span>Symbol</span><span>CP</span><span>Today $</span><span>%</span></div>
+                        <div class="scanr-list">${list(losers, 'dn')}</div>
+                      </section>
+                    </div>
+                    <button class="scanr-close">Close <span class="scanr-count">(15)</span></button>
+                  </div>`;
+                document.body.appendChild(ov);
+
+                // Phone tabs (only visible ≤600px) switch which column shows.
+                const cols = ov.querySelector('.scanr-cols');
+                ov.querySelectorAll('.scanr-tab').forEach(t => t.onclick = () => {
+                    ov.querySelectorAll('.scanr-tab').forEach(x => x.classList.toggle('active', x === t));
+                    cols.dataset.show = t.dataset.col;
+                });
+                ov.querySelectorAll('.scanr-showall').forEach(b => b.onclick = () => {
+                    b.closest('.scanr-list').classList.add('expanded');
+                    b.remove();
+                });
+
+                // Auto-close after 15s of no activity; any touch/scroll/click/key resets it.
+                const IDLE_SECS = 15;
+                let left = IDLE_SECS;
+                const countEl = ov.querySelector('.scanr-count');
+                const paint = () => { if (countEl) countEl.textContent = `(${left})`; };
+                const close = () => { clearInterval(timer); ov.remove(); document.removeEventListener('keydown', onKey); };
+                const onKey = (e) => { if (e.key === 'Escape') close(); };
+                const timer = setInterval(() => { left -= 1; if (left <= 0) close(); else paint(); }, 1000);
+                const resetTimer = () => { left = IDLE_SECS; paint(); };
+                const box = ov.querySelector('.scanr-box');
+                ['pointerdown', 'pointermove', 'wheel', 'touchstart', 'keydown'].forEach(ev => box.addEventListener(ev, resetTimer, { passive: true }));
+                cols.addEventListener('scroll', resetTimer, { passive: true });
+                ov.querySelector('.scanr-x').onclick = close;
+                ov.querySelector('.scanr-close').onclick = close;
+                ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+                document.addEventListener('keydown', onKey);
             }
             showLoading(show, message = 'Loading...') { if(this.elements.loadingDiv) { this.elements.loadingDiv.style.display = show ? 'block' : 'none'; this.elements.loadingDiv.textContent = message; } }
             showError(message) {
@@ -26529,6 +26634,48 @@ window.exportYahooPortfolio = function () {
 })();
 
 </script>
+<style id="scan-results-popup">
+#scanr-overlay{position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;animation:scanrFade .15s ease}
+@keyframes scanrFade{from{opacity:0}to{opacity:1}}
+#scanr-overlay .scanr-box{background:var(--k-surface,#fff);color:var(--k-text,#0f172a);border:1px solid var(--k-border,#d9dfe7);border-radius:18px;box-shadow:0 20px 50px rgba(0,0,0,.35);width:100%;max-width:860px;max-height:85vh;display:flex;flex-direction:column;padding:18px 20px}
+#scanr-overlay .scanr-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+#scanr-overlay .scanr-title{font-size:1.15rem;font-weight:800}
+#scanr-overlay .scanr-sub{font-size:.82rem;color:var(--k-muted,#5b6778);margin-top:3px}
+#scanr-overlay .scanr-x{width:36px;height:36px;border-radius:50%;border:1px solid var(--k-border,#d9dfe7);background:var(--k-surface-2,#f5f7fa);color:var(--k-text,#0f172a);cursor:pointer;font-size:1rem;flex:none}
+#scanr-overlay .scanr-bar{display:flex;height:6px;border-radius:999px;overflow:hidden;margin:14px 0;background:var(--k-surface-2,#f5f7fa)}
+#scanr-overlay .scanr-bar .up{background:var(--k-pos,#047857)}#scanr-overlay .scanr-bar .dn{background:var(--k-neg,#b91c1c)}#scanr-overlay .scanr-bar .fl{background:var(--k-muted,#5b6778);opacity:.4}
+#scanr-overlay .scanr-tabs{display:none;gap:8px;margin-bottom:10px}
+#scanr-overlay .scanr-tab{flex:1;padding:9px;border-radius:10px;border:1px solid var(--k-border,#d9dfe7);background:var(--k-surface-2,#f5f7fa);font-weight:800;font-family:inherit;cursor:pointer;opacity:.6}
+#scanr-overlay .scanr-tab.active{opacity:1;box-shadow:inset 0 -2px 0 currentColor}
+#scanr-overlay .scanr-cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;min-height:0;overflow:auto}
+#scanr-overlay .scanr-col{background:var(--k-surface-2,#f5f7fa);border:1px solid var(--k-border,#d9dfe7);border-radius:12px;padding:10px;min-width:0}
+#scanr-overlay .scanr-col-head{display:flex;justify-content:space-between;font-weight:800;font-size:.8rem;letter-spacing:.04em;text-transform:uppercase;padding:2px 6px 8px;border-bottom:1px solid var(--k-border,#d9dfe7);margin-bottom:4px}
+#scanr-overlay .up{color:var(--k-pos,#047857)}#scanr-overlay .dn{color:var(--k-neg,#b91c1c)}
+#scanr-overlay .scanr-row{display:grid;grid-template-columns:22px minmax(48px,1fr) auto auto 68px;align-items:center;gap:8px;padding:6px;border-radius:8px;font-variant-numeric:tabular-nums;font-size:.9rem}
+#scanr-overlay .scanr-row:not(.scanr-hdr):hover{background:var(--k-accent-soft,rgba(109,40,217,.1))}
+#scanr-overlay .scanr-hdr{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--k-muted,#5b6778);padding-top:2px;padding-bottom:2px}
+#scanr-overlay .scanr-hdr span:nth-child(n+3){text-align:right}
+#scanr-overlay .scanr-rank{color:var(--k-muted,#5b6778);font-size:.75rem;text-align:right}
+#scanr-overlay .scanr-sym{font-weight:700;color:var(--k-text,#0f172a)}
+#scanr-overlay .scanr-cp{color:var(--k-text,#0f172a);text-align:right}
+#scanr-overlay .scanr-row .scanr-usd{font-size:.78rem;color:var(--k-muted,#5b6778);text-align:right}
+#scanr-overlay .scanr-pct{font-weight:700;text-align:right}
+#scanr-overlay .scanr-list:not(.expanded) .scanr-more{display:none}
+#scanr-overlay .scanr-showall{width:100%;margin-top:6px;padding:8px;border-radius:8px;border:1px dashed var(--k-border,#d9dfe7);background:transparent;color:var(--k-text,#0f172a);font-weight:700;font-family:inherit;cursor:pointer}
+#scanr-overlay .scanr-empty{color:var(--k-muted,#5b6778);font-size:.85rem;padding:10px 6px}
+#scanr-overlay .scanr-close{margin-top:14px;padding:12px;border-radius:12px;border:1px solid var(--k-border,#d9dfe7);background:var(--k-surface-2,#f5f7fa);color:var(--k-text,#0f172a);font-weight:700;cursor:pointer;font-family:inherit}
+#scanr-overlay .scanr-count{opacity:.6;font-weight:600}
+@media (max-width:600px){
+ #scanr-overlay{align-items:flex-end;padding:0}
+ #scanr-overlay .scanr-box{border-radius:18px 18px 0 0;padding:14px 12px;max-height:85vh}
+ #scanr-overlay .scanr-tabs{display:flex}
+ #scanr-overlay .scanr-cols{grid-template-columns:1fr}
+ #scanr-overlay .scanr-cols[data-show="up"] .scanr-col[data-col="dn"],#scanr-overlay .scanr-cols[data-show="dn"] .scanr-col[data-col="up"]{display:none}
+ #scanr-overlay .scanr-col-head{display:none}
+ #scanr-overlay .scanr-row{grid-template-columns:18px minmax(40px,1fr) auto auto 58px;gap:6px;padding:5px 4px;font-size:.84rem}
+}
+body.privacy-mode #scanr-overlay .scanr-usd{filter:blur(6px)}
+</style>
 </body>
 <script>
 (function() {
