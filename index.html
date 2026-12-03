@@ -297,6 +297,28 @@ window.fundNavIsStale = function (it) {
   const mins = et.getHours() * 60 + et.getMinutes();
   return et.getDay() >= 1 && et.getDay() <= 5 && mins >= 570 && mins < 1080;
 };
+/* 2026-12-02: Yahoo's v8 chart with range=5d leaves meta.previousClose out, and meta.chartPreviousClose
+   is the close BEFORE the 5-day window. Code that fell back to chartPreviousClose showed a ~5-day move
+   as "today" (and P/L Today = shares x that), so it did not match Yahoo. Same rule as v18.1: take the
+   last daily close dated before the price's own day; chartPreviousClose only as a last resort. */
+window.yahooPrevClose = function (meta, json) {
+  if (meta && meta.previousClose != null && isFinite(meta.previousClose)) return Number(meta.previousClose);
+  try {
+    const r0 = json && json.chart && json.chart.result && json.chart.result[0];
+    const ts = (r0 && r0.timestamp) || [];
+    const closes = (r0 && r0.indicators && r0.indicators.quote && r0.indicators.quote[0] && r0.indicators.quote[0].close) || [];
+    const etKey = sec => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York',
+      year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(sec * 1000));
+    const priceDay = meta && meta.regularMarketTime ? etKey(meta.regularMarketTime) : null;
+    for (let i = ts.length - 1; i >= 0; i--) {
+      const c = closes[i];
+      if (c == null || !isFinite(c)) continue;
+      if (priceDay && etKey(ts[i]) >= priceDay) continue;
+      return Number(c);
+    }
+  } catch (_) {}
+  return (meta && meta.chartPreviousClose != null) ? Number(meta.chartPreviousClose) : null;
+};
 window.todayChangeOf = function (it) {
   return window.fundNavIsStale(it) ? 0 : (Number(it && it.change) || 0);
 };
@@ -5843,7 +5865,7 @@ async _fetchYahooQuoteViaQuoteEndpoint(symbol) {
                     if (!meta) throw new Error('No meta');
 
                     const regularPrice   = meta.regularMarketPrice ?? meta.chartPreviousClose ?? null;
-                    const previousClose  = meta.previousClose ?? meta.chartPreviousClose ?? null;
+                    const previousClose  = window.yahooPrevClose(meta, json);
                     const regularChange  = (regularPrice && previousClose) ? regularPrice - previousClose : null;
                     const regularPct     = (regularChange && previousClose) ? (regularChange / previousClose) * 100 : null;
 
@@ -6234,7 +6256,7 @@ async fetchYahooHistory(symbol, range) {
                     if (!meta) return { success: false, symbol, reason: 'Yahoo fallback: no meta in payload' };
 
                     const price = meta.regularMarketPrice ?? null;
-                    const prevClose = meta.previousClose ?? meta.chartPreviousClose ?? null;
+                    const prevClose = window.yahooPrevClose(meta, json);
                     if (price == null) return { success: false, symbol, reason: 'Yahoo fallback: no price in payload' };
 
                     const change = (prevClose != null) ? price - prevClose : 0;
@@ -9304,7 +9326,7 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                                         item.instrumentType   = meta52.instrumentType ?? item.instrumentType ?? null;
                                         // Regular-session split (was previously re-fetched by fetchYahooEnrichment)
                                         const regularPrice   = meta52.regularMarketPrice ?? meta52.chartPreviousClose ?? null;
-                                        const previousClose  = meta52.previousClose ?? meta52.chartPreviousClose ?? null;
+                                        const previousClose  = window.yahooPrevClose(meta52, json52);
                                         const regularChange  = (regularPrice != null && previousClose != null) ? regularPrice - previousClose : null;
                                         const regularPct     = (regularChange != null && previousClose) ? (regularChange / previousClose) * 100 : null;
                                         item.priceRegular    = regularPrice  ?? item.price;
@@ -9312,7 +9334,7 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                                         item.percentRegular  = regularPct    ?? item.changePercent;
                                         // After-hours data
                                         item.priceExtended   = meta52.postMarketPrice   || item.price;
-                                        item.changeExtended  = meta52.postMarketPrice ? (meta52.postMarketPrice - (meta52.previousClose || item.price)) : item.change;
+                                        item.changeExtended  = meta52.postMarketPrice ? (meta52.postMarketPrice - (previousClose || item.price)) : item.change;
                                         item.percentExtended = meta52.postMarketChangePercent || item.changePercent;
                                         item.marketState     = meta52.marketState || 'CLOSED';
                                     }
