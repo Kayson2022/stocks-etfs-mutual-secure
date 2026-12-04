@@ -2323,6 +2323,11 @@ input::placeholder, textarea::placeholder {
 .summary-arrow.positive { color: var(--color-positive, #00c853); }
 .summary-arrow.negative { color: var(--color-negative, #ff5252); }
 .summary-subline-sep { display: inline-block; width: 14px; }
+.summary-all-today { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.18); }
+.summary-all-today-label { margin-right: 10px; font-size: 0.96rem; color: rgba(226,232,240,0.85); }
+.summary-all-today .summary-value { font-weight: 800; font-size: 1.5rem; }
+/* "Portfolio Today": title and total centred */
+#portfolio-performance-container .chart-title-group { align-items: center; align-self: center; text-align: center; }
 
 /* Buttons */
 .add-btn,
@@ -4634,6 +4639,7 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
 <div class="portfolio-summary" id="portfolio-summary" style="display: none;">
 <div class="portfolio-inner">
 <div class="summary-main">
+<div class="summary-all-today"><span class="summary-all-today-label">All accounts today</span><span class="summary-arrow" id="all-today-arrow">▲</span><span class="summary-value" id="all-today-value">$0.00</span></div>
 <div class="summary-label" id="summary-banner-label">Combined Total</div>
 <div class="summary-total"><span class="summary-value" id="combined-total-value">$0.00</span></div>
 <div class="summary-subline">
@@ -9516,6 +9522,14 @@ renderPortfolioSummary() {
                     arrowEl.className = 'summary-arrow ' + (totalPLTodayFinal >= 0 ? 'positive' : 'negative');
                 }
                 
+                // Whole-portfolio figures: never narrowed by the account / type filters
+                const allStocks = this.calculateSummaryMetrics(this.stocks);
+                const allFunds  = this.calculateSummaryMetrics(this.mutualFunds);
+                const allTodayPL = allStocks.totalPLToday + allFunds.totalPLToday;
+                const _allCash = (window._k401Link && window._k401Link.cash && localStorage.getItem('secureIncludeCash') !== '0')
+                    ? window._k401Link.cash.reduce((a, c) => a + c.value, 0) : 0;
+                const allValue = allStocks.totalCurrentValue + allFunds.totalCurrentValue + _allCash;
+
                 // 💰 Update all summary labels
                 // Cash (SPAXX / VMFXX) comes READ-ONLY from the 401k app. It is added to the Combined
                 // Total display only — Coast FIRE, P/L and Sleep-at-Night keep using invested assets.
@@ -9608,9 +9622,16 @@ renderPortfolioSummary() {
                 // Update the big chart value
                 const chartValueEl = document.getElementById('chart-current-value');
                 if (chartValueEl) {
-                    chartValueEl.textContent = this.formatCurrency(combinedMetrics.totalCurrentValue);
+                    chartValueEl.textContent = this.formatCurrency(allValue);
                     chartValueEl.classList.remove('positive', 'negative');
-                    chartValueEl.classList.add(totalPLTodayFinal >= 0 ? 'positive' : 'negative');
+                    chartValueEl.classList.add(allTodayPL >= 0 ? 'positive' : 'negative');
+                }
+
+                setElement(document.getElementById('all-today-value'), allTodayPL);
+                const allArrowEl = document.getElementById('all-today-arrow');
+                if (allArrowEl) {
+                    allArrowEl.textContent = allTodayPL >= 0 ? '▲' : '▼';
+                    allArrowEl.className = 'summary-arrow ' + (allTodayPL >= 0 ? 'positive' : 'negative');
                 }
 
                 // ── Sleep-at-Night Index ──
@@ -14172,16 +14193,7 @@ const container = this.elements.portfolioPerformanceContainer;
                 }
             });
 
-            // Update the header metric to show total Today P/L for the whole portfolio
-            try {
-                const totalTodayPL = top.reduce((sum, x) => sum + x.dailyChangeValue, 0);
-                if (this.elements.chartCurrentValue) {
-                    const sign = totalTodayPL >= 0 ? "+" : "";
-                    this.elements.chartCurrentValue.textContent = sign + "$" + totalTodayPL.toFixed(2) + " today";
-                }
-            } catch (e) {
-                console.error("STEP3A: unable to update chartCurrentValue", e);
-            }
+            // The big number above this chart is the portfolio total, set by renderPortfolioSummary().
         }
 ;
 
