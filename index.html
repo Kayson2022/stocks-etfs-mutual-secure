@@ -2323,9 +2323,6 @@ input::placeholder, textarea::placeholder {
 .summary-arrow.positive { color: var(--color-positive, #00c853); }
 .summary-arrow.negative { color: var(--color-negative, #ff5252); }
 .summary-subline-sep { display: inline-block; width: 14px; }
-.summary-all-today { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.18); }
-.summary-all-today-label { margin-right: 10px; font-size: 0.96rem; color: rgba(226,232,240,0.85); }
-.summary-all-today .summary-value { font-weight: 800; font-size: 1.5rem; }
 /* "Portfolio Today": title and total centred */
 #portfolio-performance-container .chart-title-group { align-items: center; align-self: center; text-align: center; }
 
@@ -4639,7 +4636,6 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
 <div class="portfolio-summary" id="portfolio-summary" style="display: none;">
 <div class="portfolio-inner">
 <div class="summary-main">
-<div class="summary-all-today"><span class="summary-all-today-label">All accounts today</span><span class="summary-arrow" id="all-today-arrow">▲</span><span class="summary-value" id="all-today-value">$0.00</span></div>
 <div class="summary-label" id="summary-banner-label">Combined Total</div>
 <div class="summary-total"><span class="summary-value" id="combined-total-value">$0.00</span></div>
 <div class="summary-subline">
@@ -9627,12 +9623,6 @@ renderPortfolioSummary() {
                     chartValueEl.classList.add(allTodayPL >= 0 ? 'positive' : 'negative');
                 }
 
-                setElement(document.getElementById('all-today-value'), allTodayPL);
-                const allArrowEl = document.getElementById('all-today-arrow');
-                if (allArrowEl) {
-                    allArrowEl.textContent = allTodayPL >= 0 ? '▲' : '▼';
-                    allArrowEl.className = 'summary-arrow ' + (allTodayPL >= 0 ? 'positive' : 'negative');
-                }
 
                 // ── Sleep-at-Night Index ──
                 {
