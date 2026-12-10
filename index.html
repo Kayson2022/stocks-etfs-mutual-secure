@@ -248,6 +248,33 @@ window.isMutualFundItem = function (it) {
   const s = String(it.symbol || '').toUpperCase();
   return s.length === 5 && s.endsWith('X');
 };
+/* 2026-12-09: 23/5 trading (Nasdaq, NYSE Arca and others, from Sun 2026-12-06 21:00 ET).
+   ONE clock for the whole app, so a schedule change is a one-place edit. Times ET:
+     00:00-04:00 OVERNIGHT · 04:00-09:30 PRE · 09:30-16:00 REGULAR · 16:00-20:00 POST
+     20:00-21:00 BREAK (daily maintenance) · 21:00-24:00 OVERNIGHT
+   The week runs Sun 21:00 -> Fri 20:00; Saturday and the rest of Sunday are CLOSED.
+   The regular session and its official close did NOT change. Holidays ignored. */
+window.getMarketSession = function (date) {
+  const et = new Date((date || new Date()).toLocaleString('en-US', { timeZone: 'America/New_York' }));
+  const d = et.getDay(), m = et.getHours() * 60 + et.getMinutes();
+  if (d === 6) return 'CLOSED';
+  if (d === 0) return m >= 1260 ? 'OVERNIGHT' : 'CLOSED';
+  if (m < 240)  return 'OVERNIGHT';
+  if (m < 570)  return 'PRE';
+  if (m < 960)  return 'REGULAR';
+  if (m < 1200) return 'POST';
+  if (d === 5)  return 'CLOSED';              // Friday 20:00 -> weekend
+  if (m < 1260) return 'BREAK';
+  return 'OVERNIGHT';
+};
+// Display name of the extended session whose prices are on screen (BREAK keeps the last after-hours price)
+window.extendedSessionName = function (session) {
+  session = session || window.getMarketSession();
+  return session === 'PRE' ? 'Pre-Market' : session === 'OVERNIGHT' ? 'Overnight' : 'After-Hours';
+};
+window.sessionBadgeHTML = function (name) {
+  return '<span style="font-size:0.7em;opacity:0.8;margin-left:6px;">(' + name + ')</span>';
+};
 window.etDateKey = function (d) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 };
@@ -5495,7 +5522,12 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
 <div class="transaction-input-group">
 <label for="modal-afterhours-interval">Auto-Refresh — After-Hours (seconds):</label>
 <input class="search-input" id="modal-afterhours-interval" min="10" placeholder="e.g., 120" type="number"/>
-<small style="opacity:0.7;font-size:11px;">4:00 – 8:00 PM ET (1:00 – 5:00 PM Pacific). Overnight and weekends stay at 300s.</small>
+<small style="opacity:0.7;font-size:11px;">4:00 – 8:00 PM ET (1:00 – 5:00 PM Pacific)</small>
+</div>
+<div class="transaction-input-group">
+<label for="modal-overnight-interval">Auto-Refresh — Overnight (seconds):</label>
+<input class="search-input" id="modal-overnight-interval" min="10" placeholder="e.g., 120" type="number"/>
+<small style="opacity:0.7;font-size:11px;">9:00 PM – 4:00 AM ET (6:00 PM – 1:00 AM Pacific), Sun–Thu nights. The 5–6 PM Pacific break and weekends stay at 300s.</small>
 </div>
 <div class="transaction-input-group">
 <label for="enable-push-notifications-btn">Enable Push Notifications:</label>
@@ -6235,6 +6267,10 @@ async fetchYahooHistory(symbol, range) {
                                     postMarketPrice:  q.postMarketPrice  ?? null,
                                     postMarketChange: q.postMarketChange ?? null,
                                     postMarketChangePercent: q.postMarketChangePercent ?? null,
+                                    preMarketPrice:   q.preMarketPrice   ?? null,
+                                    // 23/5 overnight price (Yahoo v8 chart meta.fulldayPrice). The Worker
+                                    // drops it today; read it here so a Worker update needs no app change.
+                                    fulldayPrice:     (typeof q.fulldayPrice === 'number') ? q.fulldayPrice : null,
                                 }
                             });
                         }
@@ -6245,6 +6281,32 @@ async fetchYahooHistory(symbol, range) {
                     // pause for a whole 63-stock refresh, not 63 of them.
                     if (i + chunkSize < symbols.length) await this._sleep(300);
                 }
+                return out;
+            }
+
+            /* 2026-12-09 (23/5 trading): Yahoo shows the overnight (9 PM-4 AM ET) price only as
+               meta.fulldayPrice in the v8 chart response -- no overnight bars, no field in the
+               batch, and marketState stays "CLOSED". Verified 10 PM ET 12/09: DELL close 354.01,
+               last after-hours 355.50, fulldayPrice 348.96 (fulldayChange is vs the PREVIOUS
+               day's close 341.99); NVDA's fulldayPrice moved within 15 s. Fetch it for the
+               symbols the batch didn't cover, a few at a time. Returns Map(SYMBOL -> price). */
+            async fetchOvernightPrices(symbols) {
+                const out = new Map();
+                const queue = [...new Set(symbols.map(s => String(s).toUpperCase()))];
+                const worker = async () => {
+                    while (queue.length) {
+                        const sym = queue.shift();
+                        try {
+                            const url = YQ(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=1d`);
+                            const res = await this._fetchWithRetry429(() => fetch(url, { cache: 'no-store' }));
+                            if (!res || !res.ok) continue;
+                            const meta = (await res.json())?.chart?.result?.[0]?.meta;
+                            const p = meta && Number(meta.fulldayPrice);
+                            if (p > 0) out.set(sym, p);
+                        } catch (_) { /* keep the after-hours price for this one */ }
+                    }
+                };
+                await Promise.all(Array.from({ length: Math.min(6, queue.length) }, worker));
                 return out;
             }
 
@@ -7958,6 +8020,7 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                     // regular-hours rate would spend quota for little gain.
                     preMarketIntervalMs:  120000,
                     afterHoursIntervalMs: 120000,
+                    overnightIntervalMs:  120000,   // 23/5 overnight session, 9 PM-4 AM ET
                     finnhubApiKey: "",
                     alphaVantageKey: "",
                     fmpApiKey: "",
@@ -7987,6 +8050,7 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                         if (keys.refreshIntervalMs) this.config.refreshIntervalMs = keys.refreshIntervalMs;
                         if (keys.preMarketIntervalMs)  this.config.preMarketIntervalMs  = keys.preMarketIntervalMs;
                         if (keys.afterHoursIntervalMs) this.config.afterHoursIntervalMs = keys.afterHoursIntervalMs;
+                        if (keys.overnightIntervalMs)  this.config.overnightIntervalMs  = keys.overnightIntervalMs;
 
                         // Load Coast FIRE settings from Firestore (syncs across devices)
                         const cf = data.coastFire || {};
@@ -8071,6 +8135,7 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                     modalRefreshInterval: document.getElementById('modal-refresh-interval'),
                     modalPreMarketInterval: document.getElementById('modal-premarket-interval'),
                     modalAfterHoursInterval: document.getElementById('modal-afterhours-interval'),
+                    modalOvernightInterval: document.getElementById('modal-overnight-interval'),
                     modalRetirementGoal: document.getElementById('modal-retirement-goal'),
                     modalYearsToRetirement: document.getElementById('modal-years-to-retirement'),
                     modalGrowthRate: document.getElementById('modal-growth-rate'),
@@ -8268,34 +8333,31 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                 const toggleAhBtn = document.getElementById('toggle-ah-btn');
 
                 // Helper: check if extended hours are currently active (ET timezone)
+                // 23/5: pre-market, after-hours, the 8-9 PM ET break (keeps the last
+                // after-hours price) and the new 9 PM-4 AM ET overnight session.
                 const checkExtendedHours = () => {
-                    const now = new Date();
-                    const nyTime = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
-                    const day  = nyTime.getDay();   // 0=Sun, 6=Sat
-                    const hour = nyTime.getHours();
-                    const min  = nyTime.getMinutes();
-                    const timeNum = hour * 100 + min; // e.g. 16:30 → 1630
-                    const isWeekday = day >= 1 && day <= 5;
-                    // Pre-market: 4:00am–9:30am ET  |  After-hours: 4:00pm–8:00pm ET
-                    const isPreMarket  = isWeekday && timeNum >= 400  && timeNum < 930;
-                    const isAfterHours = isWeekday && timeNum >= 1600 && timeNum < 2000;
-                    return { active: isPreMarket || isAfterHours, isPreMarket, isAfterHours };
+                    const session = window.getMarketSession();
+                    const active = session === 'PRE' || session === 'POST' || session === 'BREAK' || session === 'OVERNIGHT';
+                    return { active, session, sessionName: window.extendedSessionName(session) };
+                };
+                const SESSION_TIPS = {
+                    PRE:       'Pre-market prices (4:00–9:30 AM ET · 1:00–6:30 AM Pacific)',
+                    POST:      'After-hours prices (4:00–8:00 PM ET · 1:00–5:00 PM Pacific)',
+                    BREAK:     'Exchanges paused for maintenance 8:00–9:00 PM ET (5:00–6:00 PM Pacific); showing the last after-hours price',
+                    OVERNIGHT: 'Overnight session prices (9:00 PM–4:00 AM ET · 6:00 PM–1:00 AM Pacific)'
                 };
 
                 const updateAhButton = () => {
                     if (!toggleAhBtn) return;
-                    const { active, isPreMarket, isAfterHours } = checkExtendedHours();
+                    const { active, session, sessionName } = checkExtendedHours();
 
                     if (active) {
                         // Show the button with correct label
                         toggleAhBtn.style.display = '';
-                        const sessionName = isPreMarket ? 'Pre-Market' : 'After-Hours';
                         toggleAhBtn.textContent = this.showAfterHours
                             ? `☀️ Show Regular Hours`
                             : `🌙 Show ${sessionName}`;
-                        toggleAhBtn.title = isPreMarket
-                            ? 'Pre-market prices available (4:00am–9:30am ET)'
-                            : 'After-hours prices available (4:00pm–8:00pm ET)';
+                        toggleAhBtn.title = SESSION_TIPS[session] || '';
                     } else {
                         // Hide during regular market hours and weekends
                         toggleAhBtn.style.display = 'none';
@@ -9078,19 +9140,15 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                 }
             }
             getSmartRefreshMs() {
-                const now = new Date();
-                const et  = new Date(now.toLocaleString('en-US', {timeZone: 'America/New_York'}));
-                const day = et.getDay();
-                const h   = et.getHours();
-                const m   = et.getMinutes();
-                const t   = h * 60 + m;
-                const isWeekend    = day === 0 || day === 6;
-                if (isWeekend) return 300000;
-                // 04:00-09:30 pre-market, 09:30-16:00 regular, 16:00-20:00 post.
-                if (t >= 570 && t < 960)  return this.config.refreshIntervalMs;
-                if (t >= 240 && t < 570)  return this.config.preMarketIntervalMs  || 120000;
-                if (t >= 960 && t < 1200) return this.config.afterHoursIntervalMs || 120000;
-                return 300000; // overnight -- nothing trades
+                // 23/5 trading (2026-12-06): stocks now trade overnight too, 21:00-04:00 ET.
+                // Only the 20:00-21:00 ET maintenance break and the weekend stay slow.
+                switch (window.getMarketSession()) {
+                    case 'REGULAR':   return this.config.refreshIntervalMs;
+                    case 'PRE':       return this.config.preMarketIntervalMs  || 120000;
+                    case 'POST':      return this.config.afterHoursIntervalMs || 120000;
+                    case 'OVERNIGHT': return this.config.overnightIntervalMs  || 120000;
+                    default:          return 300000;   // BREAK or CLOSED: nothing trades
+                }
             }
             startLiveUpdate() {
                 this.stopLiveUpdate();
@@ -9182,17 +9240,11 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                 this.showLoading(true, `Refreshing 0/${itemsToRefresh.length} items...`);
                 
                 // 1. Determine Market Status (ET) for badge logic
-                const now = new Date();
-                const nyTime = new Date(now.toLocaleString("en-US", {timeZone: "America/New_York"}));
-                const nyHour = nyTime.getHours();
-                const dayOfWeek = nyTime.getDay(); // 0=Sun, 6=Sat
-                
-                // Active M-F, 4pm-8pm ET
-                const isWeekday = dayOfWeek >= 1 && dayOfWeek <= 5;
-                const isAfterHours = isWeekday && (nyHour >= 16 && nyHour < 20);
-                
+                const _session = window.getMarketSession();
+                const isAfterHours = _session === 'POST';
                 // This badge will appear next to the % change
-                const sessionLabel = isAfterHours ? '<span style="font-size: 0.7em; opacity: 0.8; margin-left: 6px;">(After-Hours)</span>' : '';
+                const sessionLabel = isAfterHours ? window.sessionBadgeHTML('After-Hours') : '';
+                const extBadge = window.sessionBadgeHTML(window.extendedSessionName(_session));
 
                 let stats = { success: 0, gains: 0, losses: 0, unchanged: 0, failed: 0, fallback: 0 };
                 let needsGroupRerender = false; // if any item flips gain/loss during refresh
@@ -9205,6 +9257,18 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                 if (type !== 'fund') {
                     this.showLoading(true, `Fetching ${itemsToRefresh.length} quotes...`);
                     batch = await this.apiService.fetchBatchQuotes(itemsToRefresh.map(it => it.symbol));
+                }
+                // 23/5 overnight session: the batch has no overnight price, so get it separately.
+                const refreshSession = window.getMarketSession();
+                let overnight = new Map();
+                if (type !== 'fund' && refreshSession === 'OVERNIGHT') {
+                    batch.forEach((v, sym) => { if (v?._enrich?.fulldayPrice > 0) overnight.set(sym, v._enrich.fulldayPrice); });
+                    const missing = itemsToRefresh.map(it => String(it.symbol).toUpperCase()).filter(s => !overnight.has(s));
+                    if (missing.length) {
+                        this.showLoading(true, `Fetching overnight prices (${missing.length})...`);
+                        try { (await this.apiService.fetchOvernightPrices(missing)).forEach((p, s) => overnight.set(s, p)); }
+                        catch (e) { console.warn('Overnight prices failed:', e.message); }
+                    }
                 }
 
                 for (const [i, item] of itemsToRefresh.entries()) {
@@ -9286,6 +9350,14 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                                 item.changeExtended  = b.postMarketChange  ?? item.change;
                                 item.percentExtended = b.postMarketChangePercent ?? item.changePercent;
                                 item.marketState     = b.marketState || 'CLOSED';
+                                // Pre-market: show the real pre-market price (this showed the
+                                // previous after-hours price before). Yahoo's preMarketChange is
+                                // vs the last close, which is regularMarketPrice at this hour.
+                                if (refreshSession === 'PRE' && b.preMarketPrice > 0) {
+                                    item.priceExtended   = b.preMarketPrice;
+                                    item.changeExtended  = b.preMarketPrice - item.price;
+                                    item.percentExtended = item.price ? (item.changeExtended / item.price) * 100 : 0;
+                                }
                             }
                             if (usedYahooFallback && result._meta) {
                                 const m = result._meta;
@@ -9361,6 +9433,16 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                             }
                         }
 
+                        // Overnight (9 PM-4 AM ET): change is measured against the last
+                        // regular close, the same basis as Yahoo's after-hours change.
+                        const _night = overnight.get(String(item.symbol).toUpperCase());
+                        if (refreshSession === 'OVERNIGHT' && _night > 0 && Number(item.price) > 0) {
+                            item.priceExtended   = _night;
+                            item.changeExtended  = _night - Number(item.price);
+                            item.percentExtended = (item.changeExtended / Number(item.price)) * 100;
+                            item.marketState     = 'OVERNIGHT';
+                        }
+
                         // UPDATE DOM IMMEDIATELY
                         const card = document.querySelector(`.stock-card[data-id="${item.id}"]`);
                         if (card) {
@@ -9372,7 +9454,7 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                             const displayPrice   = useExtended ? item.priceExtended   : item.price;
                             const displayChange  = useExtended ? item.changeExtended  : item.change;
                             const displayPct     = useExtended ? item.percentExtended : item.changePercent;
-                            const ahLabel        = useExtended ? '<span style="font-size:0.7em;opacity:0.8;margin-left:6px;">(After-Hours)</span>' : sessionLabel;
+                            const ahLabel        = useExtended ? extBadge : sessionLabel;
 
                             if (priceEl) priceEl.textContent = this.formatCurrency(displayPrice);
                             if (changeEl) {
@@ -10536,17 +10618,11 @@ renderPortfolioSummary() {
                 }
 
                 // 1. Determine Market Status (ET)
-                const now = new Date();
-                const nyTime = new Date(now.toLocaleString("en-US", {timeZone: "America/New_York"}));
-                const nyHour = nyTime.getHours();
-                const dayOfWeek = nyTime.getDay(); // 0=Sun, 6=Sat
-                
-                // Logic: After-Hours is 4:00 PM - 8:00 PM ET on weekdays
-                const isWeekday = dayOfWeek >= 1 && dayOfWeek <= 5;
-                const isAfterHours = isWeekday && (nyHour >= 16 && nyHour < 20);
-                
+                const _session = window.getMarketSession();
+                const isAfterHours = _session === 'POST';
                 // Label text to append
-                const sessionLabel = isAfterHours ? '<span style="font-size: 0.7em; opacity: 0.8; margin-left: 6px;">(After-Hours)</span>' : '';
+                const sessionLabel = isAfterHours ? window.sessionBadgeHTML('After-Hours') : '';
+                const extBadge = window.sessionBadgeHTML(window.extendedSessionName(_session));
 
                 itemList.forEach(item => {
                     const card = document.createElement('div');
@@ -10880,7 +10956,7 @@ renderPortfolioSummary() {
                                 const useAH = this.showAfterHours && item.priceExtended && item.marketState !== 'REGULAR';
                                 const chg  = useAH ? (item.changeExtended  || 0) : (item.change || 0);
                                 const pct  = useAH ? (item.percentExtended || 0) : (item.changePercent || 0);
-                                const ahBadge = useAH ? '<span style="font-size:0.7em;opacity:0.8;margin-left:6px;">(After-Hours)</span>' : sessionLabel;
+                                const ahBadge = useAH ? extBadge : sessionLabel;
                                 return `${this.formatCurrency(chg)} (${pct.toFixed(2)}%)${ahBadge}`;
                             })()}</span>
                         </div>
@@ -12293,6 +12369,7 @@ getOldestTransactionDate(item) {
                 if (this.elements.modalRefreshInterval) this.elements.modalRefreshInterval.value = this.config.refreshIntervalMs / 1000;
                 if (this.elements.modalPreMarketInterval) this.elements.modalPreMarketInterval.value = (this.config.preMarketIntervalMs || 120000) / 1000;
                 if (this.elements.modalAfterHoursInterval) this.elements.modalAfterHoursInterval.value = (this.config.afterHoursIntervalMs || 120000) / 1000;
+                if (this.elements.modalOvernightInterval) this.elements.modalOvernightInterval.value = (this.config.overnightIntervalMs || 120000) / 1000;
                 if (this.elements.modalRetirementGoal) {
                     const _gv = parseFloat(this.config.retirementGoal) || 0;
                     this.elements.modalRetirementGoal.value = _gv > 0 ? _gv.toLocaleString('en-US') : '';
@@ -12331,8 +12408,11 @@ getOldestTransactionDate(item) {
                     ? String(this.elements.modalAfterHoursInterval.value).trim() : '';
                 const preInterval  = _preRaw  === '' ? (this.config.preMarketIntervalMs  || 120000) / 1000 : parseInt(_preRaw, 10);
                 const postInterval = _postRaw === '' ? (this.config.afterHoursIntervalMs || 120000) / 1000 : parseInt(_postRaw, 10);
+                const _nightRaw = this.elements.modalOvernightInterval
+                    ? String(this.elements.modalOvernightInterval.value).trim() : '';
+                const nightInterval = _nightRaw === '' ? (this.config.overnightIntervalMs || 120000) / 1000 : parseInt(_nightRaw, 10);
 
-                if (refreshInterval < 10 || isNaN(preInterval) || preInterval < 10 || isNaN(postInterval) || postInterval < 10) {
+                if (refreshInterval < 10 || isNaN(preInterval) || preInterval < 10 || isNaN(postInterval) || postInterval < 10 || isNaN(nightInterval) || nightInterval < 10) {
                     this.showError("Refresh intervals must be at least 10 seconds.");
                     return;
                 }
@@ -12341,6 +12421,7 @@ getOldestTransactionDate(item) {
                 this.config.refreshIntervalMs = refreshInterval * 1000;
                 this.config.preMarketIntervalMs  = preInterval  * 1000;
                 this.config.afterHoursIntervalMs = postInterval * 1000;
+                this.config.overnightIntervalMs  = nightInterval * 1000;
 
                 // Update local config immediately so app uses new keys even if Firestore fails
                 this.config.finnhubApiKey = finnhubKey;
@@ -12374,6 +12455,7 @@ getOldestTransactionDate(item) {
                                     refreshIntervalMs: this.config.refreshIntervalMs,
                                     preMarketIntervalMs:  this.config.preMarketIntervalMs,
                                     afterHoursIntervalMs: this.config.afterHoursIntervalMs,
+                                    overnightIntervalMs:  this.config.overnightIntervalMs,
                                     updatedAt: serverTimestamp()
                                 },
                                 coastFire: {
@@ -26606,6 +26688,7 @@ window.exportYahooPortfolio = function () {
   /* Market clock (ET, holidays ignored) */
   function etNow() { return new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' })); }
   function marketOpen() {
+    if (typeof window.getMarketSession === 'function') return window.getMarketSession() === 'REGULAR';
     var et = etNow(), m = et.getHours() * 60 + et.getMinutes(), d = et.getDay();
     return d >= 1 && d <= 5 && m >= 570 && m < 960;
   }
@@ -26740,6 +26823,7 @@ function fmtMoney(n) {
 function today() { return new Date().toDateString(); }
 
 function isMarketHours() {
+    if (typeof window.getMarketSession === 'function') return window.getMarketSession() === 'REGULAR';
     var et = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
     var d = et.getDay(), h = et.getHours(), m = et.getMinutes();
     var min = h * 60 + m;
