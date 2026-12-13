@@ -11822,7 +11822,7 @@ getOldestTransactionDate(item) {
                                         const isPos = val >= 0;
                                         const label = currentSort === 'percent'
                                             ? (isPos ? '+' : '') + val.toFixed(1) + '%'
-                                            : (isPos ? '+' : '') + '$' + Math.round(Math.abs(val)).toLocaleString('en-US');
+                                            : '$' + Math.round(Math.abs(val)).toLocaleString('en-US');
                                         ctx2.save();
                                         ctx2.font = 'bold 10px sans-serif';
                                         ctx2.fillStyle = isPos ? `rgba(${posRgb}, 1)` : `rgba(${negRgb}, 1)`;
