@@ -11819,7 +11819,7 @@ getOldestTransactionDate(item) {
                                         const isPos = val >= 0;
                                         const label = currentSort === 'percent'
                                             ? (isPos ? '+' : '') + val.toFixed(1) + '%'
-                                            : (isPos ? '+' : '') + '$' + Math.abs(val).toFixed(0);
+                                            : (isPos ? '+' : '') + '$' + Math.round(Math.abs(val)).toLocaleString('en-US');
                                         ctx2.save();
                                         ctx2.font = 'bold 10px sans-serif';
                                         ctx2.fillStyle = isPos ? `rgba(${posRgb}, 1)` : `rgba(${negRgb}, 1)`;
@@ -12350,6 +12350,12 @@ getOldestTransactionDate(item) {
                     const accts = [...new Set((s.transactions || [])
                         .map(t => String(t.accountType || '').trim()).filter(Boolean))].join(', ') || 'unspecified account';
                     msg += `  ${accts}: ${cur.toFixed(4)} → ${next.toFixed(4)} shares\n`;
+                    // Brokers often pay cash instead of keeping a fraction after
+                    // a reverse split. That is a sale the user has to record.
+                    const fraction = next - Math.floor(next + 1e-6);
+                    if (type !== 'forward' && fraction > 1e-6) {
+                        msg += `    If your broker paid cash for the fraction, record a SELL of ${fraction.toFixed(6)} shares afterwards.\n`;
+                    }
                 });
                 msg += `\nTotal cost basis stays the same.`;
                 if (targets.length > 1) {
@@ -12378,8 +12384,11 @@ getOldestTransactionDate(item) {
                 });
 
                 await this.saveData();
-                await this.refreshCurrentTab();
                 document.getElementById('splitModal').style.display = 'none';
+                // Redraw the cards from the adjusted transactions. A price
+                // refresh alone leaves the old share count on screen.
+                this.renderContent();
+                await this.refreshCurrentTab();
                 // showToast was never defined, so this line threw after the
                 // split had already been saved -- the adjustment worked but the
                 // confirmation never appeared, which read as "nothing happened".
