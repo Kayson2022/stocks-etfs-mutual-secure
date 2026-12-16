@@ -5588,6 +5588,11 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
     <button onclick="alLockNow()" style="padding:8px;background:#3498db;color:#fff;border:none;border-radius:8px;cursor:pointer;font-weight:700;font-size:0.85rem;">🔒 Test Lock Now</button>
     <button onclick="resetAutoLockPin()" style="padding:8px;background:#e67e22;color:#fff;border:none;border-radius:8px;cursor:pointer;font-weight:700;font-size:0.85rem;">🔑 Reset PIN</button>
 </div>
+<div style="display:flex;align-items:center;gap:10px;margin-top:12px;">
+    <input type="checkbox" id="alBioEnabled" onchange="alBioToggle(this)" style="width:auto;" disabled>
+    <label for="alBioEnabled" style="font-size:0.85rem;font-weight:400;margin:0;">👆 Unlock with <span id="alBioName">fingerprint / face</span></label>
+</div>
+<small id="alBioStatus">Checking this device…</small>
 </div>
 <button class="add-btn" id="modal-save-settings-btn">Save Settings</button>
 </div>
@@ -22486,6 +22491,7 @@ document.addEventListener('click', function(e) {
       <button onclick="alPress(0)" style="padding:14px;font-size:1.2rem;font-weight:700;border-radius:10px;border:1px solid #333;background:#111;color:#fff;cursor:pointer;">0</button>
       <button onclick="alBackspace()" style="padding:14px;font-size:1.2rem;border-radius:10px;border:1px solid #333;background:#111;color:#fff;cursor:pointer;">⌫</button>
     </div>
+    <button id="alBioBtn" type="button" onclick="alBioUnlock()" style="display:none;width:100%;padding:12px;margin-bottom:12px;background:#3498db;color:#fff;border:none;border-radius:10px;font-weight:700;font-size:0.9rem;cursor:pointer;"></button>
     <div id="alError" style="font-size:0.78rem;color:#e74c3c;min-height:18px;margin-bottom:10px;"></div>
     <!-- EmailJS reset flow -->
     <div id="alResetSection" style="display:none;margin-top:6px;">
@@ -22545,7 +22551,124 @@ document.addEventListener('click', function(e) {
     if (rs)      rs.style.display      = show ? 'none'  : 'block';
     if (dotsRow) dotsRow.style.display = show ? 'flex'  : 'none';
     if (grid)    grid.style.display    = show ? 'grid'  : 'none';
+    updateBioButton(show);
   }
+  // ── Fingerprint / face unlock (WebAuthn) ──────────────────────────
+  // Optional shortcut next to the PIN, enrolled separately on each device.
+  // The browser never exposes biometric data; only the credential id is kept.
+  // Like the PIN, this guards the screen and does not encrypt stored data.
+  var BIO_KEY      = 'al_bio_cred_stocks';
+  var BIO_USER_KEY = 'al_bio_user_stocks';
+  var bioAbort     = null;
+
+  function bioName() {
+    var ua = navigator.userAgent;
+    if (/iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'Face ID / Touch ID';
+    if (/Macintosh/.test(ua)) return 'Touch ID';
+    if (/Windows/.test(ua))   return 'Windows Hello';
+    return 'fingerprint / face';
+  }
+  function bioAvailable() {
+    if (!window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials) return Promise.resolve(false);
+    return PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(function() { return false; });
+  }
+  function toB64(buf) {
+    return btoa(String.fromCharCode.apply(null, new Uint8Array(buf)));
+  }
+  function fromB64(str) {
+    return Uint8Array.from(atob(str), function(c) { return c.charCodeAt(0); });
+  }
+  function randomBytes(n) { return crypto.getRandomValues(new Uint8Array(n)); }
+  function cancelBio() {
+    if (bioAbort) { bioAbort.abort(); bioAbort = null; }
+  }
+  function updateBioButton(show) {
+    var b = document.getElementById('alBioBtn');
+    if (!b) return;
+    b.textContent   = '👆 Unlock with ' + bioName();
+    b.style.display = show && !setting && getPin() && localStorage.getItem(BIO_KEY) ? 'block' : 'none';
+  }
+  function bioStatus(text) {
+    var s = document.getElementById('alBioStatus');
+    if (s) s.textContent = text;
+  }
+  function refreshBioSettings() {
+    var cb = document.getElementById('alBioEnabled');
+    var nm = document.getElementById('alBioName');
+    if (nm) nm.textContent = bioName();
+    return bioAvailable().then(function(ok) {
+      var on = !!localStorage.getItem(BIO_KEY);
+      if (cb) { cb.checked = on; cb.disabled = !ok && !on; }
+      bioStatus(!ok ? 'Not available: set up fingerprint, face or a screen lock on this device first.'
+              : on  ? 'On for this device. Your PIN still works.'
+                    : 'Set up once on each device. Your PIN still works.');
+    });
+  }
+  window.alBioToggle = async function(cb) {
+    if (!cb.checked) {
+      localStorage.removeItem(BIO_KEY);
+      refreshBioSettings();
+      return;
+    }
+    cb.disabled = true;
+    bioStatus('Follow the prompt on your device…');
+    try {
+      // Reusing the user id lets the device replace an older passkey
+      // instead of collecting duplicates.
+      var uid = localStorage.getItem(BIO_USER_KEY);
+      if (!uid) { uid = toB64(randomBytes(16)); localStorage.setItem(BIO_USER_KEY, uid); }
+      var cred = await navigator.credentials.create({ publicKey: {
+        challenge: randomBytes(32),
+        rp:   { name: 'Stocks & Funds Tracker' },
+        user: { id: fromB64(uid), name: 'Stocks app lock', displayName: 'Stocks app lock' },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: {
+          authenticatorAttachment: 'platform',
+          residentKey: 'discouraged',
+          userVerification: 'required'
+        },
+        attestation: 'none',
+        timeout: 60000
+      }});
+      if (!cred) throw new Error('No credential returned');
+      localStorage.setItem(BIO_KEY, toB64(cred.rawId));
+      await refreshBioSettings();
+    } catch (err) {
+      console.warn('Biometric setup failed:', err);
+      await refreshBioSettings();
+      bioStatus('Setup was cancelled or failed. Tick the box to try again.');
+    }
+  };
+  window.alBioUnlock = async function() {
+    var id = localStorage.getItem(BIO_KEY);
+    if (!locked || setting || !id || bioAbort) return;
+    var e    = document.getElementById('alError');
+    var ctrl = bioAbort = new AbortController();
+    if (e) e.textContent = '';
+    try {
+      var challenge = randomBytes(32);
+      var res = await navigator.credentials.get({ signal: ctrl.signal, publicKey: {
+        challenge: challenge,
+        allowCredentials: [{ type: 'public-key', id: fromB64(id), transports: ['internal'] }],
+        userVerification: 'required',
+        timeout: 60000
+      }});
+      if (bioAbort !== ctrl) return; // cancelled, or already unlocked by PIN
+      var client = JSON.parse(new TextDecoder().decode(res.response.clientDataJSON));
+      var sent   = toB64(challenge).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      var flags  = new Uint8Array(res.response.authenticatorData)[32];
+      // 0x04 = the device verified the user, not just a touch
+      if (toB64(res.rawId) !== id || client.challenge !== sent || !(flags & 0x04)) throw new Error('Verification mismatch');
+      bioAbort = null;
+      unlock();
+    } catch (err) {
+      if (bioAbort !== ctrl) return;
+      bioAbort = null;
+      console.warn('Biometric unlock failed:', err);
+      if (e) e.textContent = 'Not recognized or cancelled. Try again or use your PIN.';
+    }
+  };
+
   function lock() {
     if (locked || !isEnabled()) return;
     locked  = true; entry = '';
@@ -22563,6 +22686,7 @@ document.addEventListener('click', function(e) {
     if (o) o.style.display = 'flex';
   }
   function unlock() {
+    cancelBio();
     locked = false; setting = false; entry = ''; resetCode = null;
     showKeypad(true);
     updateDots();
@@ -22596,6 +22720,7 @@ document.addEventListener('click', function(e) {
 
   // ── Forgot PIN — send email reset code ───────────────────────────
   window.alForgotPin = function() {
+    cancelBio();
     var msg = document.getElementById('alResetMsg');
     var inp = document.getElementById('alResetCode');
     var t   = document.getElementById('alTitle');
@@ -22653,7 +22778,7 @@ document.addEventListener('click', function(e) {
       localStorage.removeItem(PIN_KEY);
       resetCode = null;
       entry = ''; setting = true;
-      showKeypad(true);
+      showKeypad(true); // also hides the biometric button while a PIN is being set
       var t = document.getElementById('alTitle');
       var s = document.getElementById('alSubtitle');
       var e = document.getElementById('alError');
@@ -22709,6 +22834,7 @@ document.addEventListener('click', function(e) {
     // Restore checkbox state
     var cb = document.getElementById('autoLockEnabled');
     if (cb) cb.checked = isEnabled();
+    refreshBioSettings();
     // Restore dropdown value
     var sel = document.getElementById('autoLockTimeout');
     if (sel) {
