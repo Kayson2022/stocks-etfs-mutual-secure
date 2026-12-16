@@ -5342,6 +5342,11 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
 <option selected="" value="10">10</option>
 <option value="15">15</option>
 <option value="20">20</option>
+<option value="30">30</option>
+<option value="50">50</option>
+<option value="75">75</option>
+<option value="100">100</option>
+<option value="9999">All</option>
 </select>
 </div>
 <button class="chart-range-btn active" data-range="BAR_TODAY">Today</button>
@@ -11714,129 +11719,104 @@ getOldestTransactionDate(item) {
                 const topMovers = [...selectedGainers, ...selectedLosers];
                 if (!topMovers.length) return;
 
-                const labels = topMovers.map(item => item.symbol);
-                const barValues = topMovers.map(item => currentSort === 'percent' ? item.percent : item.change);
+                // ── Style G: one contribution bar (share of today's move) + compact two-column list ──
+                const byMove = (x, y) => currentSort === 'percent'
+                    ? Math.abs(y.percent) - Math.abs(x.percent)
+                    : Math.abs(y.change) - Math.abs(x.change);
+                const topG = selectedGainers.slice().sort(byMove);
+                const topL = selectedLosers.slice().sort(byMove);
 
-                const rootStyles = getComputedStyle(document.documentElement);
-                const posRgb = rootStyles.getPropertyValue('--chart-positive-fill-color-rgb').trim() || '46, 204, 113';
-                const negRgb = rootStyles.getPropertyValue('--chart-negative-fill-color-rgb').trim() || '231, 76, 60';
-
-                const backgroundColors = barValues.map(v => v >= 0 ? `rgba(${posRgb}, 0.85)` : `rgba(${negRgb}, 0.85)`);
-                const borderColors = barValues.map(v => v >= 0 ? `rgba(${posRgb}, 1)` : `rgba(${negRgb}, 1)`);
-
-                const gridColor = this.isDarkMode ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)';
-                const labelColor = this.isDarkMode ? '#f1f1f1' : '#212529';
-
-                const count = topMovers.length || 1;
-                const barPercentage = count <= 5 ? 0.6 : count <= 10 ? 0.55 : 0.45;
-                const categoryPercentage = 0.8;
-
+                // Hide the old canvas chart; render HTML instead
                 if (this.portfolioPerformanceBarChartInstance) {
                     this.portfolioPerformanceBarChartInstance.destroy();
                     this.portfolioPerformanceBarChartInstance = null;
                 }
-
                 const canvas = this.elements.portfolioPerformanceBarChart;
                 if (!canvas) return;
-                const ctx = canvas.getContext('2d');
-                if (!ctx) return;
+                const canvasWrap = canvas.parentElement;
+                if (canvasWrap) canvasWrap.style.display = 'none';
+                let host = document.getElementById('today-movers-g');
+                if (!host) {
+                    host = document.createElement('div');
+                    host.id = 'today-movers-g';
+                    canvasWrap.parentElement.insertBefore(host, canvasWrap.nextSibling);
+                }
 
-                this.portfolioPerformanceBarChartInstance = createSafeChart(ctx, {
-                    type: 'bar',
-                    data: {
-                        labels,
-                        datasets: [{
-                            label: currentSort === 'percent' ? 'P/L Today (%)' : 'P/L Today ($)',
-                            data: barValues,
-                            backgroundColor: backgroundColors,
-                            borderColor: borderColors,
-                            borderWidth: 1.5,
-                            borderRadius: 6,
-                            barPercentage,
-                            categoryPercentage
-                        }]
-                    },
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        indexAxis: 'x',
-                        plugins: {
-                            legend: { display: false },
-                            // ── Improvement 4: Value labels on bars ──
-                            datalabels: false,
-                            // ── Improvement 5: Richer tooltips ──
-                            tooltip: {
-                                backgroundColor: this.isDarkMode ? 'rgba(30,33,48,0.96)' : 'rgba(255,255,255,0.96)',
-                                titleColor: this.isDarkMode ? '#f0f2ff' : '#1a1d27',
-                                bodyColor: this.isDarkMode ? '#8b93b0' : '#6b7280',
-                                borderColor: this.isDarkMode ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)',
-                                borderWidth: 1,
-                                padding: 12,
-                                cornerRadius: 10,
-                                callbacks: {
-                                    title: (items) => items[0]?.label || '',
-                                    label: (context) => {
-                                        const idx = context.dataIndex;
-                                        const row = topMovers[idx];
-                                        if (!row) return '';
-                                        const sign = row.change >= 0 ? '+' : '';
-                                        const pSign = row.percent >= 0 ? '+' : '';
-                                        return [
-                                            `P/L Today:  ${sign}${this.formatCurrency(row.change)}`,
-                                            `Change:     ${pSign}${this.formatNumber(row.percent, 2)}%`,
-                                            `Price:      ${this.formatCurrency(row.price)}`,
-                                            `Total Val:  ${this.formatCurrency(row.value)}`
-                                        ];
-                                    }
-                                }
-                            }
-                        },
-                        scales: {
-                            y: {
-                                // ── Improvement 3: Zero baseline ──
-                                grid: { color: gridColor, drawBorder: false },
-                                border: { dash: [4, 4] },
-                                ticks: {
-                                    color: labelColor,
-                                    callback: (val) => currentSort === 'percent'
-                                        ? (val >= 0 ? '+' : '') + val.toFixed(1) + '%'
-                                        : this.formatCurrency(val)
-                                }
-                            },
-                            x: {
-                                ticks: { color: labelColor, maxRotation: 45, minRotation: 45 },
-                                grid: { display: false }
-                            }
-                        },
-                        // ── Improvement 4: Value labels plugin ──
-                        animation: {
-                            onComplete: (chart) => {
-                                const chartInstance = chart.chart;
-                                const ctx2 = chartInstance.ctx;
-                                chartInstance.data.datasets.forEach((dataset, i) => {
-                                    const meta = chartInstance.getDatasetMeta(i);
-                                    if (meta.hidden) return;
-                                    meta.data.forEach((bar, idx) => {
-                                        const val = dataset.data[idx];
-                                        if (val === undefined || val === null) return;
-                                        const isPos = val >= 0;
-                                        const label = currentSort === 'percent'
-                                            ? (isPos ? '+' : '') + val.toFixed(1) + '%'
-                                            : '$' + Math.round(Math.abs(val)).toLocaleString('en-US');
-                                        ctx2.save();
-                                        ctx2.font = 'bold 10px sans-serif';
-                                        ctx2.fillStyle = isPos ? `rgba(${posRgb}, 1)` : `rgba(${negRgb}, 1)`;
-                                        ctx2.textAlign = 'center';
-                                        ctx2.textBaseline = isPos ? 'bottom' : 'top';
-                                        const yOffset = isPos ? bar.y - 3 : bar.y + 3;
-                                        ctx2.fillText(label, bar.x, yOffset);
-                                        ctx2.restore();
-                                    });
-                                });
-                            }
-                        }
-                    }
-                });
+                const dark = !!this.isDarkMode;
+                const C = {
+                    up: dark ? '#34d399' : '#0f9f6e',
+                    down: dark ? '#f87171' : '#dc2626',
+                    text: dark ? '#f1f1f1' : '#1f2937',
+                    muted: dark ? '#8b93b0' : '#6b7280',
+                    other: dark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.10)',
+                    rowHover: dark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.03)'
+                };
+                // Shade ramps: darkest = biggest mover
+                const mix = (c1, c2, t) => {
+                    const h = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+                    const A = h(c1), B = h(c2);
+                    return 'rgb(' + A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(',') + ')';
+                };
+                const ramp = (from, to, n) => Array.from({ length: n }, (_, i) => mix(from, to, n <= 1 ? 0 : i / (n - 1)));
+                const gCols = ramp(dark ? '#10b981' : '#065f46', dark ? '#a7f3d0' : '#86efac', topG.length);
+                const lCols = ramp(dark ? '#ef4444' : '#991b1b', dark ? '#fecaca' : '#fca5a5', topL.length);
+
+                const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+                const fmtMoney = (v) => (v >= 0 ? '+' : '-') + '$' + Math.round(Math.abs(v)).toLocaleString('en-US');
+                const fmtPct = (v) => (v >= 0 ? '+' : '') + Number(v || 0).toFixed(2) + '%';
+
+                // Bar segments sized by $ contribution; everything outside the top list goes into "Others"
+                const otherG = totalGains - topG.reduce((t, m) => t + m.change, 0);
+                const otherL = -totalLosses - topL.reduce((t, m) => t - m.change, 0);
+                const seg = (flex, color, title) => flex > 0
+                    ? `<div title="${esc(title)}" style="flex:${flex};min-width:3px;background:${color};"></div>` : '';
+                const barHtml =
+                    topG.map((m, i) => seg(m.change, gCols[i], `${m.symbol}  ${fmtMoney(m.change)}  ${fmtPct(m.percent)}`)).join('') +
+                    seg(otherG, C.other, `Others (up)  ${fmtMoney(otherG)}`) +
+                    seg(otherL, C.other, `Others (down)  ${fmtMoney(-otherL)}`) +
+                    topL.map((m, i) => seg(-m.change, lCols[i], `${m.symbol}  ${fmtMoney(m.change)}  ${fmtPct(m.percent)}`)).join('');
+
+                const row = (m, color) => {
+                    const main = currentSort === 'percent' ? fmtPct(m.percent) : fmtMoney(m.change);
+                    const sub = currentSort === 'percent' ? fmtMoney(m.change) : fmtPct(m.percent);
+                    return `<div class="tmg-row" title="${esc(m.symbol)}: ${fmtMoney(m.change)} (${fmtPct(m.percent)}) · Price ${esc(this.formatCurrency(m.price))} · Value ${esc(this.formatCurrency(m.value))}">
+                        <span class="tmg-dot" style="background:${color}"></span>
+                        <span class="tmg-sym">${esc(m.symbol)}</span>
+                        <span class="tmg-main" style="color:${m.change >= 0 ? C.up : C.down}">${main}</span>
+                        <span class="tmg-sub">${sub}</span>
+                    </div>`;
+                };
+                const col = (title, total, color, list, cols) => `
+                    <div class="tmg-col">
+                        <div class="tmg-col-head"><span style="color:${color}">${title}</span><span style="color:${color}">${total}</span></div>
+                        ${list.length ? list.map((m, i) => row(m, cols[i])).join('') : `<div class="tmg-empty">—</div>`}
+                    </div>`;
+
+                host.innerHTML = `
+                    <style>
+                        #today-movers-g{padding:4px 8px 8px;color:${C.text};font-size:13px}
+                        #today-movers-g .tmg-top{display:flex;justify-content:space-between;font-weight:600;margin-bottom:8px}
+                        #today-movers-g .tmg-bar{display:flex;height:22px;border-radius:7px;overflow:hidden;gap:2px}
+                        #today-movers-g .tmg-bar div{transition:flex .45s ease}
+                        #today-movers-g .tmg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 32px;margin-top:16px}
+                        #today-movers-g .tmg-col-head{display:flex;justify-content:space-between;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;padding:0 6px 6px;border-bottom:1px solid ${C.other};margin-bottom:4px}
+                        #today-movers-g .tmg-row{display:flex;align-items:center;gap:10px;height:30px;padding:0 6px;border-radius:6px}
+                        #today-movers-g .tmg-row:hover{background:${C.rowHover}}
+                        #today-movers-g .tmg-dot{width:10px;height:10px;border-radius:3px;flex:none}
+                        #today-movers-g .tmg-sym{font-weight:600;width:60px}
+                        #today-movers-g .tmg-main{flex:1;font-weight:600;font-variant-numeric:tabular-nums}
+                        #today-movers-g .tmg-sub{color:${C.muted};font-size:12px;font-variant-numeric:tabular-nums}
+                        #today-movers-g .tmg-empty{color:${C.muted};padding:6px}
+                    </style>
+                    <div class="tmg-top">
+                        <span style="color:${C.up}">Tăng ${fmtMoney(totalGains)}</span>
+                        <span style="color:${C.down}">Giảm ${fmtMoney(totalLosses)}</span>
+                    </div>
+                    <div class="tmg-bar">${barHtml}</div>
+                    <div class="tmg-grid">
+                        ${col('Tăng mạnh nhất', fmtMoney(topG.reduce((t, m) => t + m.change, 0)), C.up, topG, gCols)}
+                        ${col('Giảm mạnh nhất', fmtMoney(topL.reduce((t, m) => t + m.change, 0)), C.down, topL, lCols)}
+                    </div>`;
             }
 
 
