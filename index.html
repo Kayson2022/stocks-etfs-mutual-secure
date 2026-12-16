@@ -22514,7 +22514,10 @@ document.addEventListener('click', function(e) {
   var PIN_KEY      = 'al_pin_stocks';
   var TIMEOUT_KEY  = 'al_timeout_stocks';
   var ENABLED_KEY  = 'al_enabled_stocks';
+  var LOCKED_KEY   = 'al_locked_stocks';      // set while locked, so a reload stays locked
+  var ACTIVE_KEY   = 'al_last_active_stocks'; // last activity (ms), shared by all tabs
   var DEFAULT_SECS = 300; // 5 minutes
+  var lastSaved    = 0;
   var entry        = '';
   var locked       = false;
   var timer        = null;
@@ -22672,6 +22675,7 @@ document.addEventListener('click', function(e) {
   function lock() {
     if (locked || !isEnabled()) return;
     locked  = true; entry = '';
+    localStorage.setItem(LOCKED_KEY, '1');
     setting = !getPin();
     resetCode = null;
     showKeypad(true);
@@ -22688,6 +22692,8 @@ document.addEventListener('click', function(e) {
   function unlock() {
     cancelBio();
     locked = false; setting = false; entry = ''; resetCode = null;
+    localStorage.removeItem(LOCKED_KEY);
+    saveActivity(true);
     showKeypad(true);
     updateDots();
     var o = document.getElementById('alOverlay');
@@ -22696,7 +22702,31 @@ document.addEventListener('click', function(e) {
   }
   function resetTimer() {
     clearTimeout(timer);
-    if (isEnabled()) timer = setTimeout(lock, getTimeoutMs());
+    if (isEnabled()) timer = setTimeout(onIdle, getTimeoutMs());
+  }
+  // Time since the last activity in any tab, or 0 if none was recorded yet
+  function idleMs() {
+    var last = parseFloat(localStorage.getItem(ACTIVE_KEY));
+    return last ? Date.now() - last : 0;
+  }
+  function saveActivity(force) {
+    var now = Date.now();
+    if (!force && now - lastSaved < 1000) return; // mousemove fires constantly
+    lastSaved = now;
+    try { localStorage.setItem(ACTIVE_KEY, String(now)); } catch (e) {}
+  }
+  function onIdle() {
+    // Another tab may have been in use: wait out the remaining time instead
+    var left = getTimeoutMs() - idleMs();
+    if (left > 1000) timer = setTimeout(onIdle, left);
+    else lock();
+  }
+  function onActivity() {
+    if (locked) return;
+    // Timers stop while the computer sleeps, so check the real elapsed time too
+    if (isEnabled() && idleMs() > getTimeoutMs() + 1000) { lock(); return; }
+    saveActivity(false);
+    resetTimer();
   }
   window.alPress = function(num) {
     if (entry.length >= 4) return;
@@ -22819,11 +22849,11 @@ document.addEventListener('click', function(e) {
   });
 
   window.alLockNow = lock;
-  window._alReset  = resetTimer;
+  window._alReset  = function() { saveActivity(true); resetTimer(); };
   ['mousedown','mousemove','keydown','touchstart','scroll','click'].forEach(function(ev) {
-    document.addEventListener(ev, resetTimer, {passive:true});
+    document.addEventListener(ev, onActivity, {passive:true});
   });
-  window.addEventListener('load', function() { setTimeout(resetTimer, 3000); });
+  window.addEventListener('load', function() { clearTimeout(timer); onIdle(); }); // starts the countdown
   
   // Initialize UI on page load
   window.addEventListener('DOMContentLoaded', function() {
@@ -22847,6 +22877,11 @@ document.addEventListener('click', function(e) {
       }
     }
   });
+
+  // On open or reload: stay locked if the app was locked, or if it was left
+  // longer than the timeout. Otherwise opening the app counts as activity.
+  if (isEnabled() && (localStorage.getItem(LOCKED_KEY) || idleMs() > getTimeoutMs())) lock();
+  else saveActivity(true);
 })();
 </script>
 
