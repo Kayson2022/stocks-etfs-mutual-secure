@@ -27,6 +27,12 @@
 <html lang="en">
 <head>
 <script>
+/* Language chosen with the header button (kept on this device). L(en, vi) picks the text. */
+window.APP_LANG = 'en';
+try { if (localStorage.getItem('appLang') === 'vi') window.APP_LANG = 'vi'; } catch (e) {}
+window.L = function (en, vi) { return window.APP_LANG === 'vi' ? vi : en; };
+</script>
+<script>
 /* ===== FINNHUB PRIMARY + YAHOO OVERFLOW + CACHE (added 2026-07-06) =====
    Option 1+3 hybrid:
    - Finnhub stays PRIMARY: first 60 calls/min go to Finnhub untouched
@@ -4063,8 +4069,9 @@ document.addEventListener("DOMContentLoaded", function(){
 .k-range-change .k-rc-px, .k-range-change .k-rc-pos { color:var(--text-secondary); font-size:0.8rem; }
 body.privacy-mode .k-range-change .k-rc-money, body.privacy-mode .k-range-change .k-rc-pos { filter:blur(5px); user-select:none; }
 /* one-tap 🙈 next to Lock (same action as Tools › Privacy Mode) */
-#headerPrivacyBtn { padding:6px 10px; border-radius:var(--radius-sm, 8px); border:1px solid var(--border-color); background:var(--bg-secondary); color:var(--text-primary); font-size:0.95rem; line-height:1; cursor:pointer; }
-#headerPrivacyBtn:hover { border-color:var(--accent-primary, #7c3aed); }
+#headerPrivacyBtn, #langToggleBtn { padding:6px 10px; border-radius:var(--radius-sm, 8px); border:1px solid var(--border-color); background:var(--bg-secondary); color:var(--text-primary); font-size:0.95rem; line-height:1; cursor:pointer; }
+#langToggleBtn { white-space:nowrap; font-size:0.85rem; font-weight:600; }
+#headerPrivacyBtn:hover, #langToggleBtn:hover { border-color:var(--accent-primary, #7c3aed); }
 /* 🙈 privacy mode also covers: Today $ in the pinned top bar, Coast FIRE text ($ target / have / need),
    cash breakdown, and the "vs 401k app: ±$…" check */
 body.privacy-mode #chart-summary-panel #summary-daily .pill-value,
@@ -4343,6 +4350,7 @@ html body .add-btn.transaction-btn.sell-btn.sell-btn {
 <div class="header-controls">
 <div id="user-info" style="display: none;">
 <span id="user-name"></span>
+<button id="langToggleBtn" type="button" data-no-i18n onclick="window.toggleAppLang && window.toggleAppLang()">🌐 Tiếng Việt</button>
 <button id="headerPrivacyBtn" type="button" onclick="window.stockTracker && window.stockTracker.togglePrivacyMode()" title="Hide / show all numbers" aria-label="Hide or show numbers">👁️</button>
 <button id="headerLockBtn" onclick="alLockNow()" title="Lock app" aria-label="Lock app">🔒 Lock</button>
 <button id="sign-out-btn">Sign Out</button>
@@ -4591,8 +4599,8 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
 </div>
 <div id="stDailyReviewPanel" class="st-panel">
   <div class="st-panel-title">📋 Daily Review — Quick Scan + Deep Dive</div>
-  <div class="st-panel-sub">Quét toàn bộ holdings: giá, 1D/5D, earnings 7 ngày, tỷ trọng, so với thị trường (SPY/QQQ). Phân tích sâu mọi mã có trigger. Tự chạy mỗi lần mở app, sau khi giá được làm mới.</div>
-  <div id="stDailyReviewContent"></div>
+  <div class="st-panel-sub">Scans all your holdings: price, 1D/5D moves, earnings in the next 7 days, weight, and SPY/QQQ comparison. Deep analysis for every holding with a trigger. Runs automatically each time you open the app, after prices refresh.</div>
+  <div id="stDailyReviewContent" data-no-i18n></div>
 </div>
 <div id="stAidoctorPanel" class="st-panel">
   <div class="st-panel-title">🩺 AI Portfolio Doctor</div>
@@ -11783,21 +11791,21 @@ getOldestTransactionDate(item) {
                 const otherL = -totalLosses - topL.reduce((t, m) => t - m.change, 0);
                 const restG = gainers.filter(m => !topG.includes(m));
                 const restL = losers.filter(m => !topL.includes(m));
-                const share = (v, total, word) => `${Math.round(Math.abs(v / total) * 100)}% of total ${word}`;
-                const tipG = (name, v, pct) => `${name}: ${fmtMoney(v)}${pct}, ${share(v, totalGains, 'gains')}`;
-                const tipL = (name, v, pct) => `${name}: ${fmtMoney(v)}${pct}, ${share(v, totalLosses, 'losses')}`;
+                const share = (v, total, word) => `${Math.round(Math.abs(v / total) * 100)}% ${word}`;
+                const tipG = (name, v, pct) => `${name}: ${fmtMoney(v)}${pct}, ${share(v, totalGains, L('of total gains', 'tổng tăng'))}`;
+                const tipL = (name, v, pct) => `${name}: ${fmtMoney(v)}${pct}, ${share(v, totalLosses, L('of total losses', 'tổng giảm'))}`;
                 const seg = (flex, color, tip) => flex > 0
                     ? `<div class="tmg-seg" role="img" tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip)}" style="flex:${flex};min-width:3px;background:${color};"></div>` : '';
                 const barHtml =
                     topG.map((m, i) => seg(m.change, gCols[i], tipG(m.symbol, m.change, ` (${fmtPct(m.percent)})`))).join('') +
-                    (restG.length ? seg(otherG, C.otherUp, tipG(`Others (${restG.length} ${restG.length === 1 ? 'stock' : 'stocks'})`, otherG, '')) : '') +
-                    (restL.length ? seg(otherL, C.otherDown, tipL(`Others (${restL.length} ${restL.length === 1 ? 'stock' : 'stocks'})`, -otherL, '')) : '') +
+                    (restG.length ? seg(otherG, C.otherUp, tipG(L(`Others (${restG.length} ${restG.length === 1 ? 'stock' : 'stocks'})`, `Các mã khác (${restG.length} mã)`), otherG, '')) : '') +
+                    (restL.length ? seg(otherL, C.otherDown, tipL(L(`Others (${restL.length} ${restL.length === 1 ? 'stock' : 'stocks'})`, `Các mã khác (${restL.length} mã)`), -otherL, '')) : '') +
                     topL.map((m, i) => seg(-m.change, lCols[i], tipL(m.symbol, m.change, ` (${fmtPct(m.percent)})`))).join('');
 
                 const row = (m, color) => {
                     const main = currentSort === 'percent' ? fmtPct(m.percent) : fmtMoney(m.change);
                     const sub = currentSort === 'percent' ? fmtMoney(m.change) : fmtPct(m.percent);
-                    return `<div class="tmg-row" title="${esc(m.symbol)}: ${fmtMoney(m.change)} (${fmtPct(m.percent)}) · Price ${esc(this.formatCurrency(m.price))} · Value ${esc(this.formatCurrency(m.value))}">
+                    return `<div class="tmg-row" title="${esc(m.symbol)}: ${fmtMoney(m.change)} (${fmtPct(m.percent)}) · ${L('Price', 'Giá')} ${esc(this.formatCurrency(m.price))} · ${L('Value', 'Giá trị')} ${esc(this.formatCurrency(m.value))}">
                         <span class="tmg-dot" style="background:${color}"></span>
                         <span class="tmg-sym">${esc(m.symbol)}</span>
                         <span class="tmg-main" style="color:${m.change >= 0 ? C.up : C.down}">${main}</span>
@@ -11809,7 +11817,7 @@ getOldestTransactionDate(item) {
                 const restRow = (side, rest, sum, textColor, dotColor) => rest.length ? `
                         <button type="button" class="tmg-row tmg-more" data-side="${side}" aria-expanded="${openRest[side]}">
                             <span class="tmg-dot" style="background:${dotColor}"></span>
-                            <span class="tmg-more-name">Others (${rest.length})</span>
+                            <span class="tmg-more-name">${L('Others', 'Các mã khác')} (${rest.length})</span>
                             <span class="tmg-more-sum" style="color:${textColor}">${fmtMoney(sum)}</span>
                             <span class="tmg-arrow">${openRest[side] ? '▴' : '▾'}</span>
                         </button>
@@ -11850,8 +11858,8 @@ getOldestTransactionDate(item) {
                     </style>
                     <div class="tmg-bar">${barHtml}</div>
                     <div class="tmg-grid">
-                        ${col('Top gainers', fmtMoney(totalGains), C.up, topG, gCols, restRow('up', restG, otherG, C.up, C.otherUp))}
-                        ${col('Top losers', fmtMoney(totalLosses), C.down, topL, lCols, restRow('down', restL, -otherL, C.down, C.otherDown))}
+                        ${col(L('Top gainers', 'Tăng mạnh nhất'), fmtMoney(totalGains), C.up, topG, gCols, restRow('up', restG, otherG, C.up, C.otherUp))}
+                        ${col(L('Top losers', 'Giảm mạnh nhất'), fmtMoney(totalLosses), C.down, topL, lCols, restRow('down', restL, -otherL, C.down, C.otherDown))}
                     </div>
                     <div class="tmg-tip" role="tooltip" hidden></div>`;
                 restScroll.forEach(([side, top]) => {
@@ -26562,7 +26570,7 @@ window.exportYahooPortfolio = function () {
       var t = [];
       if (Math.abs(r.d1) >= TH_1D) t.push('1D ' + fmtPct(r.d1));
       if (r.d5 != null && Math.abs(r.d5) >= TH_5D) t.push('5D ' + fmtPct(r.d5));
-      if (r.earnDays != null && r.earnDays >= 0 && r.earnDays <= TH_EARN_DAYS) t.push('Earnings ' + (r.earnDays === 0 ? 'hôm nay' : r.earnDays === 1 ? 'ngày mai' : 'trong ' + r.earnDays + ' ngày') + ' (' + r.earnDate + ')');
+      if (r.earnDays != null && r.earnDays >= 0 && r.earnDays <= TH_EARN_DAYS) t.push('Earnings ' + (r.earnDays === 0 ? 'today' : r.earnDays === 1 ? 'tomorrow' : 'in ' + r.earnDays + ' days') + ' (' + r.earnDate + ')');
       if (r.pct >= TH_CONC && r.kind === 'stock') t.push('Concentration ' + r.pct.toFixed(1) + '% of portfolio');
       if (ALWAYS.indexOf(r.symbol) !== -1) t.push('Priority holding');
       r.triggers = t;
@@ -26631,13 +26639,13 @@ window.exportYahooPortfolio = function () {
       'Total portfolio value is about ' + fmtMoney(totalValue) + '. Review ONLY the holdings in the JSON below.\n' +
       'MARKET CONTEXT (benchmarks, % change): ' + (marketLine(market) || 'not available') + '\n\n' +
       'Rules:\n' +
-      '- Use ONLY the data given. If the data does not explain a move, say "chưa rõ nguyên nhân từ dữ liệu có sẵn". Never invent news, numbers or earnings results.\n' +
+      '- Use ONLY the data given. If the data does not explain a move, say ' + L('"the available data does not explain this move"', '"chưa rõ nguyên nhân từ dữ liệu có sẵn"') + '. Never invent news, numbers or earnings results.\n' +
       '- First separate market-wide moves from stock-specific ones: compare each stock with SPY/QQQ (vsQQQ5DPct = stock 5D minus QQQ 5D). A drop in line with the market is not by itself a reason to TRIM or SELL; a drop far worse than the market needs a stock-specific reason.\n' +
       '- newsChecked=false means headlines were NOT fetched for that stock (not that there is no news); do not conclude "no news".\n' +
       '- A falling price is NOT automatically BUY. Weigh: why it moved, what the headlines/analysts say, earnings proximity, position size and risk/reward.\n' +
       '- DELL is a very large position: weigh concentration. TSLL is a leveraged ETF: treat as high risk. Speculative names: be conservative about averaging down.\n' +
       '- action must be exactly one of BUY, HOLD, WAIT, TRIM, SELL.\n' +
-      '- Write "reason" and "next" in Vietnamese (keep tickers and finance terms in English), 1-2 short sentences each. "next" is the condition or price level for the next action.\n' +
+      '- Write "reason" and "next" in ' + L('English', 'Vietnamese (keep tickers and finance terms in English)') + ', 1-2 short sentences each. "next" is the condition or price level for the next action.\n' +
       '- priority is 1-10 (10 = most important to look at today).\n' +
       '- previousReview is your last call on this stock. Stay consistent: only change the action when the new data justifies it, and if you change it, say why in "reason".\n' +
       'Return ONLY a JSON array, no markdown, no commentary, like:\n' +
@@ -26654,7 +26662,7 @@ window.exportYahooPortfolio = function () {
     var arr = parseAIList(text);
     if (!arr.length) {
       var snippet = String(text || '').replace(/\s+/g, ' ').slice(0, 140);
-      throw new Error(text ? ('AI trả về không đúng định dạng: "' + snippet + '…"') : 'AI trả về rỗng');
+      throw new Error(text ? (L('AI returned an unexpected format: "', 'AI trả về không đúng định dạng: "') + snippet + '…"') : L('AI returned an empty answer', 'AI trả về rỗng'));
     }
     return arr;
   }
@@ -26709,13 +26717,14 @@ window.exportYahooPortfolio = function () {
     opts = opts || {};
     if (running) return lastResult;
     running = true;
-    setStatus('⏳ Đang quét danh mục…');
+    var runLang = window.APP_LANG;
+    setStatus(L('⏳ Scanning your portfolio…', '⏳ Đang quét danh mục…'));
     try {
       var rows = buildRows();
-      if (!rows.length) throw new Error('Chưa có holdings/giá. Đợi app tải xong rồi thử lại.');
+      if (!rows.length) throw new Error(L('No holdings or prices yet. Wait for the app to finish loading, then try again.', 'Chưa có holdings/giá. Đợi app tải xong rồi thử lại.'));
       var total = rows.total;
       applyEarnings(rows);
-      setStatus('⏳ Lấy biến động 5 ngày (' + rows.length + ' mã)…');
+      setStatus(L('⏳ Getting 5-day moves (' + rows.length + ' holdings)…', '⏳ Lấy biến động 5 ngày (' + rows.length + ' mã)…'));
       var market = {};
       await Promise.all([fetchAll5D(rows), fetchMarket().then(function (m) { market = m; })]);
       applyTriggers(rows);
@@ -26733,14 +26742,14 @@ window.exportYahooPortfolio = function () {
         });
       }
       if (deep.length) {
-        setStatus('⏳ Lấy news và analyst cho ' + Math.min(deep.length, MAX_CONTEXT) + ' mã…');
+        setStatus(L('⏳ Getting news and analyst ratings for ', '⏳ Lấy news và analyst cho ') + Math.min(deep.length, MAX_CONTEXT) + L(' holdings…', ' mã…'));
         var ctxRows = deep.slice(0, MAX_CONTEXT);
         await fetchContext(ctxRows);
         ctxRows.forEach(function (r) { r.contextFetched = true; });
-        setStatus('⏳ AI đang phân tích ' + deep.length + ' mã…');
+        setStatus(L('⏳ AI is analyzing ', '⏳ AI đang phân tích ') + deep.length + L(' holdings…', ' mã…'));
         try {
-          var batch = await askAIBatched(deep, total, function (done, n) { setStatus('⏳ AI đang phân tích ' + done + '/' + n + ' mã…'); }, market);
-          if (batch.errors.length) aiError = batch.errors[0] + (batch.errors.length > 1 ? ' (' + batch.errors.length + ' nhóm lỗi)' : '');
+          var batch = await askAIBatched(deep, total, function (done, n) { setStatus(L('⏳ AI is analyzing ', '⏳ AI đang phân tích ') + done + '/' + n + L(' holdings…', ' mã…')); }, market);
+          if (batch.errors.length) aiError = batch.errors[0] + (batch.errors.length > 1 ? ' (' + batch.errors.length + L(' failed batches)', ' nhóm lỗi)') : '');
           batch.results.forEach(function (o) {
             var sym = String(o.symbol || '').toUpperCase();
             var r = rows.filter(function (x) { return x.symbol === sym; })[0];
@@ -26756,20 +26765,20 @@ window.exportYahooPortfolio = function () {
           aiError = e.message || String(e);
         }
         deep.forEach(function (r) {
-          if (!r.deep) { r.aiMissing = true; r.prev = null; r.action = 'WAIT'; r.reason = aiError ? ('Có trigger nhưng AI lỗi: ' + aiError) : 'Có trigger nhưng AI không trả lời mã này. Bấm Chạy ngay để thử lại.'; r.priority = Math.min(9, Math.round(r.score)); r.deep = true; }
+          if (!r.deep) { r.aiMissing = true; r.prev = null; r.action = 'WAIT'; r.aiErr = aiError; r.priority = Math.min(9, Math.round(r.score)); r.deep = true; }
         });
       }
 
       var leftover = triggered.slice(MAX_DEEP);
-      leftover.forEach(function (r) { r.unreviewed = true; r.action = 'CHƯA XEM'; r.reason = 'Có trigger (' + r.triggers.join('; ') + ') nhưng ngoài top ' + MAX_DEEP + ' nên chưa phân tích sâu.'; });
+      leftover.forEach(function (r) { r.unreviewed = true; r.action = 'WAIT'; });
 
       var plain = rows.map(function (r) {
         return { symbol: r.symbol, name: r.name, price: r.price, value: r.value, pct: r.pct, d1: r.d1, d5: r.d5,
                  earnDate: r.earnDate, earnDays: r.earnDays, triggers: r.triggers, action: r.action, reason: r.reason,
                  next: r.next, priority: r.priority, deep: r.deep, unrealPct: r.unrealPct,
-                 unreviewed: !!r.unreviewed, aiMissing: !!r.aiMissing, prevAction: r.prev ? r.prev.action : null, kind: r.kind };
+                 unreviewed: !!r.unreviewed, aiMissing: !!r.aiMissing, aiErr: r.aiErr || null, prevAction: r.prev ? r.prev.action : null, kind: r.kind };
       });
-      lastResult = { at: Date.now(), session: sessionKey(), marketOpen: marketOpen(), market: market, total: total, rows: plain, aiError: aiError, earningsReady: !!window.getErCache && !!window.getErCache() };
+      lastResult = { at: Date.now(), lang: runLang, session: sessionKey(), marketOpen: marketOpen(), market: market, total: total, rows: plain, aiError: aiError, earningsReady: !!window.getErCache && !!window.getErCache() };
       saveLast(lastResult);
       setStatus('');
       render();
@@ -26785,14 +26794,36 @@ window.exportYahooPortfolio = function () {
   }
 
   /* ---------- 7. UI ---------- */
+  // Triggers are stored in English (older saved results have Vietnamese words); show them in the current language
+  function trig(t) {
+    var m = /^Earnings (.+) \((\S+)\)$/.exec(t);
+    if (m) {
+      var n = /\d+/.exec(m[1]);
+      var when = n ? L('in ' + n[0] + ' days', 'trong ' + n[0] + ' ngày')
+        : /today|hôm nay/.test(m[1]) ? L('today', 'hôm nay') : L('tomorrow', 'ngày mai');
+      return 'Earnings ' + when + ' (' + m[2] + ')';
+    }
+    m = /^Concentration (\S+) of portfolio$/.exec(t);
+    if (m) return L(t, 'Tập trung ' + m[1] + ' danh mục');
+    return t === 'Priority holding' ? L(t, 'Mã ưu tiên') : t;
+  }
+  function reasonOf(r) {
+    if (r.unreviewed) return L('Has a trigger (' + r.triggers.map(trig).join('; ') + ') but is outside the top ' + MAX_DEEP + ', so it was not analyzed in depth.',
+      'Có trigger (' + r.triggers.map(trig).join('; ') + ') nhưng ngoài top ' + MAX_DEEP + ' nên chưa phân tích sâu.');
+    if (r.aiMissing) return r.aiErr ? L('Has a trigger, but the AI failed: ', 'Có trigger nhưng AI lỗi: ') + r.aiErr
+      : L('Has a trigger, but the AI did not answer for this one. Press Run now to try again.', 'Có trigger nhưng AI không trả lời mã này. Bấm Chạy ngay để thử lại.');
+    if (!r.deep) return L('No material change', 'Không có thay đổi đáng kể');
+    return r.reason;
+  }
   var ACT_STYLE = {
     BUY:  ['🟢', '#27ae60'], HOLD: ['🟢', '#2ecc71'], WAIT: ['🟡', '#f1c40f'],
     TRIM: ['🟠', '#e67e22'], SELL: ['🔴', '#e74c3c']
   };
   function actBadge(a, r) {
     if (r && !r.deep && !r.unreviewed) return '<span style="color:var(--text-secondary);">HOLD</span>';
+    if (r && r.unreviewed) return '<span style="font-weight:700;color:#999;">⚪ ' + L('NOT REVIEWED', 'CHƯA XEM') + '</span>';
     var s = ACT_STYLE[a] || ['⚪', '#999'];
-    var chg = (r && r.prevAction && r.prevAction !== a) ? ' <span style="font-size:0.68rem;padding:1px 5px;border-radius:5px;background:rgba(241,196,15,0.18);color:#f39c12;">đổi từ ' + esc(r.prevAction) + '</span>' : '';
+    var chg = (r && r.prevAction && r.prevAction !== a) ? ' <span style="font-size:0.68rem;padding:1px 5px;border-radius:5px;background:rgba(241,196,15,0.18);color:#f39c12;">' + L('was ', 'đổi từ ') + esc(r.prevAction) + '</span>' : '';
     return '<span style="font-weight:700;color:' + s[1] + ';">' + s[0] + ' ' + esc(a) + '</span>' + chg;
   }
   function colorPct(n) { return n >= 0 ? '#27ae60' : '#e74c3c'; }
@@ -26814,11 +26845,11 @@ window.exportYahooPortfolio = function () {
     var res = lastResult || loadLast();
     var head =
       '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px;">' +
-      '<button onclick="window.runDailyReview(true)" style="padding:9px 16px;border-radius:9px;border:none;background:linear-gradient(135deg,#667eea,#764ba2);color:#fff;font-weight:700;font-size:0.82rem;cursor:pointer;">🔄 Chạy ngay</button>' +
-      '<button onclick="window.sendDailyReviewTelegram()" style="padding:9px 16px;border-radius:9px;border:1px solid var(--border-color);background:var(--bg-secondary);color:var(--text-primary);font-weight:700;font-size:0.82rem;cursor:pointer;">✈️ Gửi Telegram</button>' +
+      '<button onclick="window.runDailyReview(true)" style="padding:9px 16px;border-radius:9px;border:none;background:linear-gradient(135deg,#667eea,#764ba2);color:#fff;font-weight:700;font-size:0.82rem;cursor:pointer;">🔄 ' + L('Run now', 'Chạy ngay') + '</button>' +
+      '<button onclick="window.sendDailyReviewTelegram()" style="padding:9px 16px;border-radius:9px;border:1px solid var(--border-color);background:var(--bg-secondary);color:var(--text-primary);font-weight:700;font-size:0.82rem;cursor:pointer;">✈️ ' + L('Send to Telegram', 'Gửi Telegram') + '</button>' +
       '<span id="drStatus" style="font-size:0.75rem;color:var(--text-secondary);"></span></div>';
     if (!res) {
-      el.innerHTML = head + '<p style="color:var(--text-secondary);padding:12px 0;">Chưa có kết quả. Bấm “Chạy ngay” (app cũng tự chạy khi mở).</p>';
+      el.innerHTML = head + '<p style="color:var(--text-secondary);padding:12px 0;">' + L('No results yet. Press “Run now” (it also runs when you open the app).', 'Chưa có kết quả. Bấm “Chạy ngay” (app cũng tự chạy khi mở).') + '</p>';
       return;
     }
     var rows = res.rows;
@@ -26826,50 +26857,53 @@ window.exportYahooPortfolio = function () {
     var top5 = deep.slice(0, 5);
     var when = new Date(res.at).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', dateStyle: 'medium', timeStyle: 'short' });
     var html = head +
-      '<div style="font-size:0.72rem;color:var(--text-secondary);margin-bottom:12px;">Cập nhật ' + esc(when) + ' (giờ California) · ' +
-      rows.length + ' mã · tổng ≈ ' + fmtMoney(res.total) + ' · ' + (deep.length + rows.filter(function (r) { return r.unreviewed; }).length) + ' mã có trigger, ' + deep.filter(function (r) { return !r.aiMissing; }).length + ' đã được AI phân tích' +
-      (res.earningsReady ? '' : ' · <b>lịch earnings chưa tải xong, bấm Chạy ngay lại sau ít phút</b>') + '</div>' +
-      (marketLine(res.market) ? '<div style="font-size:0.8rem;margin:-4px 0 12px;padding:8px 12px;border:1px solid var(--border-color);border-radius:9px;background:var(--bg-secondary);">📈 Thị trường: ' + esc(marketLine(res.market)) + '</div>' : '');
+      '<div style="font-size:0.72rem;color:var(--text-secondary);margin-bottom:12px;">' + L('Updated ', 'Cập nhật ') + esc(when) + L(' (California time) · ', ' (giờ California) · ') +
+      rows.length + L(' holdings · total ≈ ', ' mã · tổng ≈ ') + fmtMoney(res.total) + ' · ' + (deep.length + rows.filter(function (r) { return r.unreviewed; }).length) + L(' with triggers, ', ' mã có trigger, ') + deep.filter(function (r) { return !r.aiMissing; }).length + L(' analyzed by AI', ' đã được AI phân tích') +
+      (res.earningsReady ? '' : ' · <b>' + L('earnings calendar still loading; press Run now again in a few minutes', 'lịch earnings chưa tải xong, bấm Chạy ngay lại sau ít phút') + '</b>') + '</div>' +
+      (marketLine(res.market) ? '<div style="font-size:0.8rem;margin:-4px 0 12px;padding:8px 12px;border:1px solid var(--border-color);border-radius:9px;background:var(--bg-secondary);">📈 ' + L('Market: ', 'Thị trường: ') + esc(marketLine(res.market)) + '</div>' : '');
     if (res.aiError) {
       var okN = deep.filter(function (r) { return !r.aiMissing; }).length;
       html += '<div style="padding:10px 12px;margin-bottom:12px;background:rgba(231,76,60,0.1);border:1px solid rgba(231,76,60,0.3);border-radius:8px;font-size:0.78rem;color:#e74c3c;">' +
-        (okN ? 'Một phần AI bị lỗi (' + okN + ' mã vẫn có kết quả): ' : 'AI không khả dụng: ') + esc(res.aiError) +
-        '. Giá và trigger bên dưới vẫn đúng; bấm Chạy ngay để thử lại.</div>';
+        (okN ? L('The AI partly failed (' + okN + ' holdings still have results): ', 'Một phần AI bị lỗi (' + okN + ' mã vẫn có kết quả): ') : L('AI unavailable: ', 'AI không khả dụng: ')) + esc(res.aiError) +
+        L('. Prices and triggers below are still correct; press Run now to try again.', '. Giá và trigger bên dưới vẫn đúng; bấm Chạy ngay để thử lại.') + '</div>';
     }
 
-    html += '<div class="st-section-head">TOP 5 ACTIONS</div>';
-    if (!top5.length) html += '<p style="color:var(--text-secondary);">Hôm nay không có mã nào chạm trigger.</p>';
+    if ((res.lang || 'vi') !== window.APP_LANG && deep.some(function (r) { return !r.aiMissing; })) {
+      html += '<div style="font-size:0.78rem;margin-bottom:12px;color:var(--text-secondary);">ℹ️ ' + L('The AI notes below were written in Vietnamese. Press Run now to get them in English.', 'Phần nhận xét của AI bên dưới viết bằng tiếng Anh. Bấm Chạy ngay để có bản tiếng Việt.') + '</div>';
+    }
+    html += '<div class="st-section-head">' + L('TOP 5 ACTIONS', '5 MÃ CẦN CHÚ Ý NHẤT') + '</div>';
+    if (!top5.length) html += '<p style="color:var(--text-secondary);">' + L('No holdings hit a trigger today.', 'Hôm nay không có mã nào chạm trigger.') + '</p>';
     top5.forEach(function (r) {
       html += '<div style="padding:10px 12px;margin:6px 0;border:1px solid var(--border-color);border-radius:10px;background:var(--bg-secondary);">' +
         '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><div><b>' + esc(r.symbol) + '</b> · ' + actBadge(r.action, r) + '</div>' +
         '<div style="color:' + colorPct(r.d1) + ';font-weight:700;">' + fmtPct(r.d1) + (r.d5 != null ? ' <span style="color:var(--text-secondary);font-weight:400;">· 5D ' + fmtPct(r.d5) + '</span>' : '') + '</div></div>' +
-        '<div style="font-size:0.8rem;margin-top:4px;">' + esc(r.reason) + '</div>' +
+        '<div style="font-size:0.8rem;margin-top:4px;">' + esc(reasonOf(r)) + '</div>' +
         (r.next ? '<div style="font-size:0.78rem;margin-top:3px;color:var(--text-secondary);">➜ ' + esc(r.next) + '</div>' : '') + '</div>';
     });
 
     var rest = deep.slice(5);
     var unrev = rows.filter(function (r) { return r.unreviewed; });
     if (rest.length) {
-      html += '<div class="st-section-head" style="margin-top:16px;">DEEP DIVE (' + rest.length + ' mã còn lại đã phân tích)</div>';
+      html += '<div class="st-section-head" style="margin-top:16px;">' + L('DEEP DIVE (' + rest.length + ' more analyzed)', 'PHÂN TÍCH SÂU (' + rest.length + ' mã còn lại)') + '</div>';
       rest.forEach(function (r) {
         html += '<div style="padding:8px 12px;margin:5px 0;border:1px solid var(--border-color);border-radius:9px;">' +
           '<b>' + esc(r.symbol) + '</b> · ' + actBadge(r.action, r) + ' · <span style="color:' + colorPct(r.d1) + ';">' + fmtPct(r.d1) + '</span>' +
-          '<div style="font-size:0.76rem;color:var(--text-secondary);margin-top:2px;">' + esc(r.triggers.join(' · ')) + '</div>' +
-          '<div style="font-size:0.78rem;margin-top:3px;">' + esc(r.reason) + (r.next ? ' ➜ ' + esc(r.next) : '') + '</div></div>';
+          '<div style="font-size:0.76rem;color:var(--text-secondary);margin-top:2px;">' + esc(r.triggers.map(trig).join(' · ')) + '</div>' +
+          '<div style="font-size:0.78rem;margin-top:3px;">' + esc(reasonOf(r)) + (r.next ? ' ➜ ' + esc(r.next) : '') + '</div></div>';
       });
     }
 
     if (unrev.length) {
-      html += '<div class="st-section-head" style="margin-top:16px;">CÓ TRIGGER NHƯNG CHƯA PHÂN TÍCH (' + unrev.length + ')</div>' +
-        '<div style="font-size:0.76rem;color:var(--text-secondary);margin-bottom:6px;">Ngoài giới hạn ' + MAX_DEEP + ' mã mỗi lần. Xem nhanh lý do trigger:</div>';
+      html += '<div class="st-section-head" style="margin-top:16px;">' + L('TRIGGERED BUT NOT ANALYZED', 'CÓ TRIGGER NHƯNG CHƯA PHÂN TÍCH') + ' (' + unrev.length + ')</div>' +
+        '<div style="font-size:0.76rem;color:var(--text-secondary);margin-bottom:6px;">' + L('Over the limit of ' + MAX_DEEP + ' per run. Trigger reasons:', 'Ngoài giới hạn ' + MAX_DEEP + ' mã mỗi lần. Xem nhanh lý do trigger:') + '</div>';
       unrev.forEach(function (r) {
-        html += '<div style="font-size:0.78rem;padding:3px 0;"><b>' + esc(r.symbol) + '</b> · <span style="color:' + colorPct(r.d1) + ';">' + fmtPct(r.d1) + '</span> · ' + esc(r.triggers.join(' · ')) + '</div>';
+        html += '<div style="font-size:0.78rem;padding:3px 0;"><b>' + esc(r.symbol) + '</b> · <span style="color:' + colorPct(r.d1) + ';">' + fmtPct(r.d1) + '</span> · ' + esc(r.triggers.map(trig).join(' · ')) + '</div>';
       });
     }
 
-    html += '<div class="st-section-head" style="margin-top:16px;">QUICK SCAN — ' + rows.length + ' mã</div>' +
+    html += '<div class="st-section-head" style="margin-top:16px;">' + L('QUICK SCAN — ' + rows.length + ' holdings', 'QUÉT NHANH — ' + rows.length + ' mã') + '</div>' +
       '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:0.76rem;">' +
-      '<tr style="text-align:left;color:var(--text-secondary);"><th style="padding:4px 6px;">Mã</th><th>Giá</th><th>1D</th><th>5D</th><th>% DM</th><th>Action</th><th>Ghi chú</th></tr>';
+      '<tr style="text-align:left;color:var(--text-secondary);"><th style="padding:4px 6px;">' + L('Symbol', 'Mã') + '</th><th>' + L('Price', 'Giá') + '</th><th>1D</th><th>5D</th><th>' + L('% Port.', '% DM') + '</th><th>Action</th><th>' + L('Notes', 'Ghi chú') + '</th></tr>';
     rows.slice().sort(function (a, b) { return Math.abs(b.d1) - Math.abs(a.d1); }).forEach(function (r) {
       html += '<tr style="border-top:1px solid var(--border-color);">' +
         '<td style="padding:4px 6px;"><b>' + esc(r.symbol) + '</b></td>' +
@@ -26878,11 +26912,11 @@ window.exportYahooPortfolio = function () {
         '<td style="color:' + (r.d5 == null ? 'var(--text-secondary)' : colorPct(r.d5)) + ';">' + (r.d5 == null ? '–' : fmtPct(r.d5)) + '</td>' +
         '<td>' + r.pct.toFixed(1) + '%</td>' +
         '<td>' + actBadge(r.action, r) + '</td>' +
-        '<td style="color:var(--text-secondary);">' + esc(r.deep ? r.reason : (r.triggers.length ? r.reason : 'No material change')) + '</td></tr>';
+        '<td style="color:var(--text-secondary);">' + esc(reasonOf(r)) + '</td></tr>';
     });
     html += '</table></div>' +
-      '<div style="font-size:0.66rem;color:var(--text-secondary);margin-top:12px;">AI phân tích dựa trên giá, news Finnhub 7 ngày và analyst ratings; không lên web tìm thêm. ' +
-      'News/analyst chỉ được kiểm tra cho các mã có trigger. Phân tích tham khảo, không phải lời khuyên tài chính.</div>';
+      '<div style="font-size:0.66rem;color:var(--text-secondary);margin-top:12px;">' + L('The AI works from prices, 7 days of Finnhub news and analyst ratings; it does not search the web. News and ratings are checked only for holdings with triggers. For reference only, not financial advice.',
+      'AI phân tích dựa trên giá, news Finnhub 7 ngày và analyst ratings; không lên web tìm thêm. News/analyst chỉ được kiểm tra cho các mã có trigger. Phân tích tham khảo, không phải lời khuyên tài chính.') + '</div>';
     el.innerHTML = html;
   }
 
@@ -26892,38 +26926,42 @@ window.exportYahooPortfolio = function () {
     if (!res) return '';
     var deep = res.rows.filter(function (r) { return r.deep; }).sort(function (a, b) { return b.priority - a.priority; });
     var lines = ['📋 DAILY REVIEW ' + new Date(res.at).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', dateStyle: 'medium', timeStyle: 'short' }) + ' PT',
-                 'Portfolio ≈ ' + fmtMoney(res.total) + ' · ' + res.rows.length + ' mã'].concat(marketLine(res.market) ? ['📈 ' + marketLine(res.market)] : []).concat(['', 'TOP 5 ACTIONS']);
-    if (!deep.length) lines.push('Không có mã nào chạm trigger.');
+                 'Portfolio ≈ ' + fmtMoney(res.total) + ' · ' + res.rows.length + L(' holdings', ' mã')].concat(marketLine(res.market) ? ['📈 ' + marketLine(res.market)] : []).concat(['', L('TOP 5 ACTIONS', '5 MÃ CẦN CHÚ Ý NHẤT')]);
+    if (!deep.length) lines.push(L('No holdings hit a trigger.', 'Không có mã nào chạm trigger.'));
     deep.slice(0, 5).forEach(function (r, i) {
-      lines.push((i + 1) + '. ' + r.symbol + ' — ' + r.action + (r.prevAction && r.prevAction !== r.action ? ' (đổi từ ' + r.prevAction + ')' : '') + ' (' + fmtPct(r.d1) + (r.d5 != null ? ', 5D ' + fmtPct(r.d5) : '') + ')');
-      if (r.reason) lines.push('   ' + r.reason);
+      lines.push((i + 1) + '. ' + r.symbol + ' — ' + r.action + (r.prevAction && r.prevAction !== r.action ? L(' (was ', ' (đổi từ ') + r.prevAction + ')' : '') + ' (' + fmtPct(r.d1) + (r.d5 != null ? ', 5D ' + fmtPct(r.d5) : '') + ')');
+      if (reasonOf(r)) lines.push('   ' + reasonOf(r));
       if (r.next) lines.push('   ➜ ' + r.next);
     });
     var conc = res.rows.filter(function (r) { return r.pct >= TH_CONC; });
-    if (conc.length) { lines.push('', '⚠️ Tập trung: ' + conc.map(function (r) { return r.symbol + ' ' + r.pct.toFixed(1) + '%'; }).join(', ')); }
+    if (conc.length) { lines.push('', L('⚠️ Concentration: ', '⚠️ Tập trung: ') + conc.map(function (r) { return r.symbol + ' ' + r.pct.toFixed(1) + '%'; }).join(', ')); }
     var earn = res.rows.filter(function (r) { return r.earnDays != null && r.earnDays >= 0 && r.earnDays <= TH_EARN_DAYS; })
       .sort(function (a, b) { return a.earnDays - b.earnDays; });
-    if (earn.length) { lines.push('', '📅 Earnings 7 ngày: ' + earn.map(function (r) { return r.symbol + ' ' + r.earnDate.slice(5); }).join(', ')); }
-    lines.push('', 'Tham khảo, không phải lời khuyên tài chính.');
+    if (earn.length) { lines.push('', L('📅 Earnings in 7 days: ', '📅 Earnings 7 ngày: ') + earn.map(function (r) { return r.symbol + ' ' + r.earnDate.slice(5); }).join(', ')); }
+    lines.push('', L('For reference only, not financial advice.', 'Tham khảo, không phải lời khuyên tài chính.'));
     return lines.join('\n');
   }
   window.sendDailyReviewTelegram = async function () {
     try {
-      if (!lastResult && !loadLast()) { setStatus('Chưa có kết quả để gửi. Bấm Chạy ngay trước.'); return; }
+      if (!lastResult && !loadLast()) { setStatus(L('Nothing to send yet. Press Run now first.', 'Chưa có kết quả để gửi. Bấm Chạy ngay trước.')); return; }
       var cfg = typeof window.getTelegramConfig === 'function' ? await window.getTelegramConfig(true) : null;
-      if (!cfg) { setStatus('Chưa cấu hình Telegram (Settings → Telegram).'); return; }
+      if (!cfg) { setStatus(L('Telegram is not set up yet (Settings → Telegram).', 'Chưa cấu hình Telegram (Cài đặt → Telegram).')); return; }
       var text = buildTelegramText();
       var r = await fetch('https://api.telegram.org/bot' + cfg.token + '/sendMessage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chat_id: cfg.chatId, text: text.slice(0, 4000) })
       });
       var j = await r.json();
-      setStatus(j.ok ? '✓ Đã gửi Telegram.' : 'Telegram từ chối: ' + (j.description || 'lỗi không rõ'));
-    } catch (e) { setStatus('Không gửi được: ' + (e.message || e)); }
+      setStatus(j.ok ? L('✓ Sent to Telegram.', '✓ Đã gửi Telegram.') : L('Telegram refused: ', 'Telegram từ chối: ') + (j.description || L('unknown error', 'lỗi không rõ')));
+    } catch (e) { setStatus(L('Could not send: ', 'Không gửi được: ') + (e.message || e)); }
   };
 
   /* ---------- 9. Hooks ---------- */
   window.runDailyReview = function (manual) { return run({ manual: !!manual }); };
+  window.refreshDailyReviewLang = function () { // redraw only; never starts a new AI run
+    var el = document.getElementById('stDailyReviewContent');
+    if (!running && el && el.innerHTML) render();
+  };
   window.renderDailyReview = function () {
     if (!lastResult) lastResult = loadLast();
     render();
@@ -27029,6 +27067,1198 @@ window.exportYahooPortfolio = function () {
 }
 body.privacy-mode #scanr-overlay .scanr-usd{filter:blur(6px)}
 </style>
+<script>
+/* ═══ Language: English (default) / Tiếng Việt ═══
+   Translates visible text in place, only while Vietnamese is on; the English page is untouched.
+   To add a phrase: one "English¦Vietnamese" line in DICT. Emoji, case, trailing punctuation
+   and "(12)" counts are handled, so list only the words. */
+(function () {
+  const DICT = String.raw`Live Stocks & Funds Tracker¦Theo dõi cổ phiếu & quỹ
+Loading¦Đang tải
+Live Portfolio Tracker¦Theo dõi danh mục trực tiếp
+Portfolio Tracker¦Theo dõi danh mục
+Sign in to continue¦Đăng nhập để tiếp tục
+Sign in with Google¦Đăng nhập bằng Google
+Waiting for sign-in¦Đang chờ đăng nhập
+Hide / show all numbers¦Ẩn / hiện tất cả số tiền
+Hide or show numbers¦Ẩn hoặc hiện số tiền
+Show numbers¦Hiện số tiền
+Hide all numbers¦Ẩn tất cả số tiền
+Lock app¦Khóa app
+Lock¦Khóa
+Sign Out¦Đăng xuất
+Demo Mode¦Chế độ demo
+Display currency¦Loại tiền hiển thị
+USD — US Dollar¦USD — Đô la Mỹ
+EUR — Euro¦EUR — Euro
+GBP — British Pound¦GBP — Bảng Anh
+JPY — Japanese Yen¦JPY — Yên Nhật
+CAD — Canadian Dollar¦CAD — Đô la Canada
+AUD — Australian Dollar¦AUD — Đô la Úc
+VND — Vietnamese Dong¦VND — Đồng Việt Nam
+Next update in¦Cập nhật sau
+Next price update¦Lần cập nhật giá tiếp theo
+Stocks & Portfolio¦Cổ phiếu & danh mục
+Mutual Funds¦Quỹ tương hỗ
+Watchlist¦Theo dõi
+Scanner¦Quét cổ phiếu
+Paper Trading¦Giao dịch thử
+Target 62¦Mục tiêu 62
+More¦Thêm
+Tools¦Công cụ
+Features & Tools¦Tính năng & công cụ
+Tools & Actions¦Công cụ & thao tác
+Performance¦Hiệu suất
+Performance & Analysis¦Hiệu suất & phân tích
+Snapshot¦Tổng quan
+Benchmark¦So với thị trường
+Perf Stats¦Số liệu hiệu suất
+VaR Stress¦Kiểm tra rủi ro VaR
+Trade Journal¦Nhật ký giao dịch
+Income & Tax¦Thu nhập & thuế
+Income & Taxes¦Thu nhập & thuế
+Div Calendar¦Lịch cổ tức
+Div Waterfall¦Dòng cổ tức
+Tax Summary¦Tóm tắt thuế
+Strategy¦Chiến lược
+Strategy & Planning¦Chiến lược & kế hoạch
+Goal¦Mục tiêu
+What-If¦Giả định
+Rebalance¦Cân bằng lại
+Recurring¦Mua định kỳ
+Smart Alerts¦Cảnh báo thông minh
+Activity Calendar¦Lịch hoạt động
+AI & Deep Scan¦AI & quét sâu
+Deep Insights & AI¦Phân tích sâu & AI
+Daily Review¦Đánh giá hằng ngày
+AI Doctor¦Bác sĩ AI
+Ask Portfolio¦Hỏi danh mục
+Anomaly¦Bất thường
+True Exposure¦Tỷ trọng thực
+ETF Overlap¦ETF trùng lặp
+Portfolio Snapshot¦Tổng quan danh mục
+Live breakdown of your holdings by platform, asset type, and performance¦Phân tích trực tiếp danh mục theo nơi giữ, loại tài sản và hiệu suất
+Realized P/L, short vs long-term breakdown, and open lot analysis. Estimates only — consult a tax professional¦Lời/lỗ đã chốt, phân theo ngắn hạn và dài hạn, và các lô đang giữ. Chỉ là ước tính — hãy hỏi chuyên gia thuế
+Contribution Calendar¦Lịch góp vốn
+52-week heatmap of your buy/sell activity¦Biểu đồ nhiệt 52 tuần về hoạt động mua/bán
+What-If Simulator¦Mô phỏng giả định
+Project your portfolio value if you invested more each week¦Ước tính giá trị danh mục nếu mỗi tuần đầu tư thêm
+Goal Projection¦Dự phóng mục tiêu
+Set target amounts and timelines by platform, asset type, and total portfolio¦Đặt số tiền và thời hạn mục tiêu theo nơi giữ, loại tài sản và cả danh mục
+Portfolio Rebalancer¦Cân bằng danh mục
+Rebalancer¦Cân bằng danh mục
+Set target allocations by platform and asset type within each platform¦Đặt tỷ trọng mục tiêu theo nơi giữ và loại tài sản trong mỗi nơi
+Recurring Buys¦Mua định kỳ
+Schedule automatic reminders for weekly/bi-weekly/monthly purchases¦Đặt nhắc nhở mua hằng tuần/hai tuần/hằng tháng
+Smart Alert Suggestions¦Gợi ý cảnh báo thông minh
+Auto-suggested price alerts based on your cost basis, gain targets, and stop-loss levels. One click to add¦Tự gợi ý cảnh báo giá theo giá vốn, mục tiêu lời và mức cắt lỗ. Bấm một lần để thêm
+Benchmark Comparison¦So sánh với thị trường
+Compare your portfolio return against SPY (S&P 500), QQQ (Nasdaq 100), and DIA (Dow Jones) over 1Y, 3Y, and 5Y periods¦So lợi nhuận danh mục với SPY (S&P 500), QQQ (Nasdaq 100) và DIA (Dow Jones) trong 1, 3 và 5 năm
+Every closed and open trade — hold time, entry/exit, realized P/L per trade, win rate, and average hold duration¦Mọi giao dịch đã đóng và đang mở — thời gian giữ, giá vào/ra, lời/lỗ đã chốt, tỷ lệ thắng và thời gian giữ trung bình
+Dividend Income Calendar¦Lịch thu nhập cổ tức
+Monthly dividend income by stock — projected annual income, yield on cost, and a 12-month payment calendar¦Cổ tức hằng tháng theo mã — thu nhập năm dự kiến, lợi suất trên giá vốn và lịch trả 12 tháng
+Value at Risk (VaR) — 24-Hour Stress Test¦Giá trị rủi ro (VaR) — kiểm tra 24 giờ
+Statistical probability of daily loss at 90%, 95%, and 99% confidence. Uses your real portfolio history — no guesswork¦Xác suất lỗ trong ngày ở độ tin cậy 90%, 95% và 99%. Dùng lịch sử thật của danh mục
+Dividend Waterfall — 12-Month Projected Income¦Dòng cổ tức — thu nhập dự kiến 12 tháng
+Forward projection of every dividend payment hitting your account over the next 12 months, by symbol and month. Toggle Current Yield vs Yield on Cost¦Dự phóng mọi khoản cổ tức trong 12 tháng tới theo mã và tháng. Có thể đổi giữa lợi suất hiện tại và lợi suất trên giá vốn
+Performance Stats¦Số liệu hiệu suất
+CAGR, max drawdown, best/worst single day, win rate on closed positions, and average hold time¦CAGR, mức giảm lớn nhất, ngày tốt/xấu nhất, tỷ lệ thắng của vị thế đã đóng và thời gian giữ trung bình
+True Exposure — Look-Through Analysis¦Tỷ trọng thực — nhìn xuyên ETF
+Shows your real exposure to each company by combining direct holdings + look-through of ETF holdings. Blue bar = what you own directly. Orange bar = additional exposure through your ETFs¦Cho biết tỷ trọng thật ở từng công ty, gồm cổ phiếu giữ trực tiếp và phần nằm trong ETF. Thanh xanh = giữ trực tiếp. Thanh cam = phần thêm qua ETF
+ETF Overlap Detector¦Dò ETF trùng lặp
+Detects duplicate and overlapping funds in your portfolio. Flags "same index, different name" pairs and shadow overlap from shared top holdings¦Tìm các quỹ trùng hoặc chồng lấn trong danh mục: cùng chỉ số nhưng khác tên, hoặc giữ chung nhiều mã lớn
+Anomaly Detector — AI Market Watchdog¦Dò bất thường — AI canh thị trường
+Detects statistically abnormal price moves in your holdings using Z-score deviation from expected beta-adjusted returns. AI explains what it found¦Tìm biến động giá bất thường theo thống kê (Z-score so với mức dự kiến theo beta). AI giải thích kết quả
+Ask Your Portfolio — Natural Language Query¦Hỏi danh mục bằng lời thường
+Ask anything about your holdings in plain English. Claude reads your live portfolio data and answers with your exact numbers¦Hỏi bất cứ điều gì về danh mục, tiếng Anh hay tiếng Việt. Claude đọc dữ liệu trực tiếp và trả lời bằng số thật
+AI Portfolio Doctor¦Bác sĩ danh mục AI
+Deep AI analysis of your entire portfolio — concentration risk, sector gaps, diversification score, and personalized recommendations¦AI phân tích sâu cả danh mục — rủi ro tập trung, ngành còn thiếu, điểm đa dạng hóa và gợi ý riêng
+Full Checkup¦Kiểm tra toàn diện
+Risk Analysis¦Phân tích rủi ro
+Diversification¦Đa dạng hóa
+Retirement Fit¦Phù hợp hưu trí
+Action Plan¦Kế hoạch hành động
+Risk Level¦Mức rủi ro
+Concentration¦Mức tập trung
+Top Holding¦Mã lớn nhất
+Positions¦Vị thế
+Generated by Gemini AI · For educational purposes only · Not financial advice¦Tạo bởi Gemini AI · Chỉ để tham khảo · Không phải lời khuyên tài chính
+For educational purposes only¦Chỉ để tham khảo
+Not financial advice¦Không phải lời khuyên tài chính
+Schedule D Export¦Xuất Schedule D
+IRS Schedule D CSV — Part I (short-term) and Part II (long-term) from your transaction history. Select the tax year¦File CSV Schedule D cho IRS — Phần I (ngắn hạn) và Phần II (dài hạn) từ lịch sử giao dịch. Chọn năm thuế
+Combined Total¦Tổng cộng
+today¦hôm nay
+Today¦Hôm nay
+Tomorrow¦Ngày mai
+Unrealized P/L¦Lời/lỗ chưa chốt
+Realized P/L¦Lời/lỗ đã chốt
+Total Unrealized P/L¦Tổng lời/lỗ chưa chốt
+Total Realized P/L¦Tổng lời/lỗ đã chốt
+Show After-Hours¦Hiện sau giờ giao dịch
+Hide After-Hours¦Ẩn sau giờ giao dịch
+Show Overnight¦Hiện qua đêm
+Hide Overnight¦Ẩn qua đêm
+Show Pre-Market¦Hiện trước giờ mở cửa
+Hide Pre-Market¦Ẩn trước giờ mở cửa
+Fewer stats¦Ẩn bớt số liệu
+More stats¦Thêm số liệu
+Add your SPAXX / VMFXX cash (read from the 401k app) to Combined Total¦Cộng tiền mặt SPAXX / VMFXX (đọc từ app 401k) vào tổng
+Include cash: On¦Tính tiền mặt: Bật
+Include cash: Off¦Tính tiền mặt: Tắt
+Stocks Total Value¦Tổng giá trị cổ phiếu
+Mutual Fund Value¦Giá trị quỹ tương hỗ
+Cash & Money Market¦Tiền mặt & quỹ tiền tệ
+Show where the cash is¦Xem tiền mặt nằm ở đâu
+Cash details¦Chi tiết tiền mặt
+Total Contributions¦Tổng vốn góp
+Total Dividends¦Tổng cổ tức
+Dividends (12 mo)¦Cổ tức (12 tháng)
+Active Stocks¦Cổ phiếu đang giữ
+Active Funds¦Quỹ đang giữ
+Sleep-at-Night Index¦Chỉ số ngủ ngon
+How it works¦Cách tính
+What it measures¦Đo cái gì
+How comfortable your portfolio is to hold — combining¦Danh mục của bạn dễ chịu đến mức nào — kết hợp
+volatility¦độ biến động
+and¦và
+dividend income¦thu nhập cổ tức
+Score breakdown (0–100)¦Cách chấm điểm (0–100)
+Volatility (0–50 pts)¦Biến động (0–50 điểm)
+Lower swings = more pts. Under 10%/yr = full 50 pts. Over 40%/yr = 0 pts¦Dao động càng ít càng nhiều điểm. Dưới 10%/năm = đủ 50 điểm. Trên 40%/năm = 0 điểm
+Dividends (0–50 pts)¦Cổ tức (0–50 điểm)
+Higher yield = more pts. 5%+ yield = full 50 pts. 0% = 0 pts¦Lợi suất càng cao càng nhiều điểm. Từ 5% = đủ 50 điểm. 0% = 0 điểm
+Ratings¦Xếp loại
+75+ Peaceful · 🟡 50+ Moderate · 🟠 25+ Restless · 🔴 Alarming¦75+ Yên tâm · 🟡 50+ Vừa phải · 🟠 25+ Bất an · 🔴 Báo động
+Updates automatically on every 🔄 Live Update. Needs 10+ days of portfolio history for full score¦Tự cập nhật mỗi lần làm mới giá. Cần hơn 10 ngày lịch sử để có điểm đầy đủ
+Hit 🔄 Live Update to calculate¦Bấm cập nhật giá để tính
+Coast FIRE Progress¦Tiến độ Coast FIRE
+Brokerage only — liquid milestone¦Chỉ tính tài khoản đầu tư
+What it means¦Ý nghĩa
+The $ amount your portfolio needs TODAY so it can grow to your retirement goal purely from compound growth —¦Số tiền danh mục cần có HÔM NAY để tự tăng tới mục tiêu hưu trí nhờ lãi kép —
+without adding another dollar¦không cần góp thêm đồng nào
+The formula¦Công thức
+Coast # = Retirement Goal ÷ (1 + Growth%)^Years¦Số Coast = Mục tiêu hưu trí ÷ (1 + % tăng trưởng)^Số năm
+Example¦Ví dụ
+Goal $2.5M, 25 years, 9% growth:¦Mục tiêu $2.5M, 25 năm, tăng 9%:
+$298,000 needed today¦cần $298,000 hôm nay
+Setup required¦Cần cài đặt
+Click ⚙️ Settings → enter¦Bấm ⚙️ Cài đặt → nhập
+Retirement Goal ($)¦Mục tiêu hưu trí ($)
+Years Until Retirement¦Số năm tới khi nghỉ hưu
+Expected Annual Growth Rate (%)¦Tăng trưởng dự kiến mỗi năm (%)
+Progress bar = your current portfolio ÷ coast number. 100% = you never need to invest again¦Thanh tiến độ = danh mục hiện tại ÷ số Coast. 100% = không cần đầu tư thêm nữa
+Set goal in ⚙️ Settings¦Đặt mục tiêu trong ⚙️ Cài đặt
+Include 401(k)¦Tính cả 401(k)
+Edit 401(k) balance¦Sửa số dư 401(k)
+Coast FIRE reached¦Đã đạt Coast FIRE
+Goal exceeded¦Đã vượt mục tiêu
+Coast Number¦Số Coast
+Horizon¦Thời hạn
+Growth¦Tăng trưởng
+Quick Controls¦Điều khiển nhanh
+Fetch fresh prices right now¦Lấy giá mới ngay
+Refresh Now¦Làm mới ngay
+Pause Live Update¦Tạm dừng cập nhật
+Resume Live Update¦Tiếp tục cập nhật
+Collapse All¦Thu gọn tất cả
+Expand All¦Mở rộng tất cả
+Expand¦Mở rộng
+Collapse¦Thu gọn
+Privacy Mode¦Chế độ riêng tư
+Toggle Theme¦Đổi nền sáng/tối
+Pick all broker downloads; the app sorts them¦Chọn mọi file tải từ broker; app tự phân loại
+Broker files¦File từ broker
+Download a CSV to import into Yahoo Finance¦Tải file CSV để nhập vào Yahoo Finance
+Yahoo Finance file¦File Yahoo Finance
+Tighter card spacing, hides card charts¦Thẻ sát nhau hơn, ẩn biểu đồ trong thẻ
+Compact: Off¦Gọn: Tắt
+Compact: On¦Gọn: Bật
+Analysis¦Phân tích
+Trim Planner¦Kế hoạch bán bớt
+Year-End Tax Plan¦Kế hoạch thuế cuối năm
+Dividend Tracker¦Theo dõi cổ tức
+Dividend Income¦Thu nhập cổ tức
+Earnings Calendar¦Lịch báo cáo lợi nhuận
+View Active Alerts¦Xem cảnh báo đang bật
+List All Stocks¦Liệt kê tất cả cổ phiếu
+Checks & Operations¦Kiểm tra & thao tác
+Data Health Check¦Kiểm tra dữ liệu
+Reconcile Shares¦Đối chiếu số cổ phiếu
+Platform Audit¦Kiểm tra theo nơi giữ
+Stock Split¦Chia tách cổ phiếu
+System¦Hệ thống
+Data & Backup Manager¦Dữ liệu & sao lưu
+Data and Backup Manager¦Dữ liệu & sao lưu
+Settings¦Cài đặt
+About / Version¦Giới thiệu / phiên bản
+About¦Giới thiệu
+Enter stock symbol (e.g., AAPL)¦Nhập mã cổ phiếu (vd: AAPL)
+Add Stock¦Thêm cổ phiếu
+Filter your portfolio¦Lọc danh mục
+Filter by asset type¦Lọc theo loại tài sản
+All Types¦Tất cả loại
+Stocks only¦Chỉ cổ phiếu
+ETFs only¦Chỉ ETF
+Mutual Funds only¦Chỉ quỹ tương hỗ
+All Accounts¦Tất cả tài khoản
+All Taxable (exclude retirement)¦Tất cả tài khoản chịu thuế (trừ hưu trí)
+Regular Brokerage (All Brokers)¦Tài khoản thường (mọi broker)
+Roth IRA (All Brokers)¦Roth IRA (mọi broker)
+Fidelity (all accounts combined)¦Fidelity (gộp mọi tài khoản)
+Sort by Performance¦Sắp theo hiệu suất
+Sort Alphabetical (A-Z)¦Sắp theo chữ cái (A-Z)
+Sort by Total Value¦Sắp theo tổng giá trị
+Sort by Overall P/L ($)¦Sắp theo tổng lời/lỗ ($)
+Group by Broker (accounts combined)¦Nhóm theo broker (gộp tài khoản)
+Group by Account¦Nhóm theo tài khoản
+Sort by Asset Type¦Sắp theo loại tài sản
+Quick filters¦Lọc nhanh
+Within 3% of the 52-week high¦Cách đỉnh 52 tuần không quá 3%
+Near 52W High¦Gần đỉnh 52 tuần
+15% or more below the 52-week high¦Thấp hơn đỉnh 52 tuần từ 15%
+Deep Dip (≥15% off high)¦Giảm sâu (≥15% từ đỉnh)
+View mode¦Kiểu xem
+Cards¦Thẻ
+Table¦Bảng
+Biggest Gain Today¦Tăng mạnh nhất hôm nay
+Biggest Gain¦Tăng mạnh nhất
+Gains Today¦Tăng hôm nay
+Losses Today¦Giảm hôm nay
+Unchanged Today¦Không đổi hôm nay
+Closed Positions¦Vị thế đã đóng
+Positions you have completely sold¦Các vị thế đã bán hết
+Total Change Today¦Tổng thay đổi hôm nay
+Enter mutual fund symbol (e.g., VTIAX, FXNAX, SWPPX)¦Nhập mã quỹ (vd: VTIAX, FXNAX, SWPPX)
+Add Fund¦Thêm quỹ
+Quick Lookup¦Tra nhanh
+Update Funds¦Cập nhật quỹ
+Clear All Funds¦Xóa tất cả quỹ
+Total MF Value¦Tổng giá trị quỹ
+Today's P/L¦Lời/lỗ hôm nay
+Total Gain/Loss¦Tổng lời/lỗ
+% of Portfolio¦% danh mục
+Total Invested¦Tổng đã đầu tư
+Allocation by Fund¦Phân bổ theo quỹ
+Total¦Tổng
+Fund vs Benchmark¦Quỹ so với thị trường
+Fund¦Quỹ
+vs¦so với
+Total Mkt¦Toàn thị trường
+All¦Tất cả
+Range¦Khoảng thời gian
+Mutual funds price once a day: last close vs the close before¦Quỹ tương hỗ chỉ định giá mỗi ngày một lần: giá đóng cửa gần nhất so với phiên trước
+Expense Ratios¦Tỷ lệ phí
+<0.1% excellent 🟡 0.1–0.5% ok 🔴 >0.5% high¦<0.1% rất tốt 🟡 0.1–0.5% ổn 🔴 >0.5% cao
+Distribution Calendar¦Lịch phân phối
+Rebalance Alerts¦Cảnh báo cân bằng
+Flags funds that drifted >5% from their target weight¦Báo các quỹ lệch quá 5% so với tỷ trọng mục tiêu
+Stock Scanner — Pi Dashboard¦Quét cổ phiếu — bảng Pi
+Connecting to Pi¦Đang kết nối Pi
+All Signals¦Tất cả tín hiệu
+Strong Buy¦Mua mạnh
+Buy¦Mua
+Sell¦Bán
+Watch¦Theo dõi
+Refresh¦Làm mới
+Full Scanner¦Mở bản đầy đủ
+Your Portfolio Signals¦Tín hiệu cho danh mục
+Top Picks (Not in Portfolio)¦Lựa chọn hàng đầu (chưa có trong danh mục)
+Read-only¦Chỉ xem
+Connecting¦Đang kết nối
+Disconnect¦Ngắt kết nối
+Paper Trading — $100k Simulation¦Giao dịch thử — mô phỏng $100k
+Full Dashboard¦Mở bảng đầy đủ
+Reset Portfolio¦Đặt lại danh mục
+Reset Paper Portfolio¦Đặt lại danh mục thử
+Current portfolio will be backed up. Enter new starting amount¦Danh mục hiện tại sẽ được sao lưu. Nhập số vốn mới
+Enter amount e.g. 10,000¦Nhập số tiền, vd 10,000
+Cancel¦Hủy
+Confirm Reset¦Xác nhận đặt lại
+Open Positions¦Vị thế đang mở
+Recent Closed Trades¦Giao dịch vừa đóng
+Closed Trades¦Giao dịch đã đóng
+TARGET 62 SIMULATOR — SECURE 2.0 Retirement Roadmap¦MÔ PHỎNG MỤC TIÊU 62 — Lộ trình hưu trí SECURE 2.0
+Projects your portfolio to a target retirement age with auto-escalating IRS contribution limits. Compares your current pace vs maxing contributions every year¦Dự phóng danh mục tới tuổi nghỉ hưu với mức góp tối đa của IRS tăng dần. So sánh tốc độ hiện tại với góp tối đa mỗi năm
+Current Age¦Tuổi hiện tại
+Target Retirement Age¦Tuổi nghỉ hưu mong muốn
+Current Net Worth ($)¦Tài sản hiện tại ($)
+Auto = live portfolio¦Tự động = danh mục hiện tại
+Annual 401k Contrib ($)¦Góp 401k mỗi năm ($)
+Monthly Brokerage Contrib ($)¦Góp tài khoản đầu tư mỗi tháng ($)
+Expected Annual Return (%)¦Lợi nhuận dự kiến mỗi năm (%)
+SS Monthly PIA ($)¦An sinh xã hội mỗi tháng PIA ($)
+(0 = skip)¦(0 = bỏ qua)
+Inflation Rate (%)¦Lạm phát (%)
+SCENARIO B — IRS MAX 401k BRACKET (2026)¦KỊCH BẢN B — MỨC GÓP 401k TỐI ĐA CỦA IRS (2026)
+Auto (derived from current age)¦Tự động (theo tuổi hiện tại)
+Under 50 — $24,500/yr¦Dưới 50 — $24,500/năm
+Age 50–59 — $32,500/yr ($24,500 + $8,000)¦Tuổi 50–59 — $32,500/năm ($24,500 + $8,000)
+Age 60–63 — $35,750/yr ($24,500 + $11,250 SECURE 2.0)¦Tuổi 60–63 — $35,750/năm ($24,500 + $11,250 SECURE 2.0)
+Age 64+ — $32,500/yr ($24,500 + $8,000)¦Tuổi 64+ — $32,500/năm ($24,500 + $8,000)
+Note: Ages 60–63 qualify for SECURE 2.0 enhanced catch-up. Auto mode uses your current age and advances it each year as you age through brackets¦Ghi chú: tuổi 60–63 được góp thêm theo SECURE 2.0. Chế độ tự động dùng tuổi hiện tại và tăng dần mỗi năm
+Run Simulation¦Chạy mô phỏng
+Clear¦Xóa
+401k Contribution Optimizer¦Tối ưu mức góp 401k
+Maximize tax advantages and never leave employer match on the table. Shares the same 2026 IRS bracket logic as the simulator above¦Tận dụng ưu đãi thuế và không bỏ lỡ phần công ty góp. Dùng cùng mức IRS 2026 như mô phỏng ở trên
+Your Age¦Tuổi của bạn
+Annual Salary ($)¦Lương năm ($)
+Current 401k Contrib/yr ($)¦Đang góp 401k mỗi năm ($)
+Employer Match %¦Công ty góp %
+Match up to % of salary¦Góp tối đa tới % lương
+Account Type¦Loại tài khoản
+Both (split)¦Cả hai (chia đôi)
+Max Employer Match $/yr¦Công ty góp tối đa $/năm
+(optional — for plans with a flat dollar cap)¦(tùy chọn — nếu kế hoạch có mức trần bằng tiền)
+Optimize My Contributions¦Tối ưu mức góp của tôi
+Enter stock symbol (e.g., AAPL, GOOGL, TSLA)¦Nhập mã cổ phiếu (vd: AAPL, GOOGL, TSLA)
+Add to Watchlist¦Thêm vào danh sách theo dõi
+Update¦Cập nhật
+Clear All¦Xóa tất cả
+Watching¦Đang theo dõi
+Gainers Today¦Mã tăng hôm nay
+Losers Today¦Mã giảm hôm nay
+Best Today¦Tốt nhất hôm nay
+Worst Today¦Tệ nhất hôm nay
+Avg Change¦Thay đổi trung bình
+Sort¦Sắp xếp
+% Change¦% thay đổi
+Price¦Giá
+52W Position¦Vị trí 52 tuần
+Filter¦Lọc
+Gainers¦Mã tăng
+Losers¦Mã giảm
+Has Alert¦Có cảnh báo
+Portfolio Performance¦Hiệu suất danh mục
+Portfolio Today¦Danh mục hôm nay
+Portfolio Today (PT)¦Danh mục hôm nay (giờ PT)
+Top movers¦Số mã hiển thị
+Gains¦Tổng tăng
+Losses¦Tổng giảm
+Net Today¦Ròng hôm nay
+Best Mover¦Tăng mạnh nhất
+Worst Mover¦Giảm mạnh nhất
+Sort by $¦Sắp theo $
+Sort by %¦Sắp theo %
+Edit Stock¦Sửa cổ phiếu
+Symbol¦Mã
+Stock Symbol (e.g., AAPL)¦Mã cổ phiếu (vd: AAPL)
+Name¦Tên
+Company Name¦Tên công ty
+Shares (Initial Buy)¦Số cổ phiếu (lần mua đầu)
+Total Shares (First Buy)¦Tổng số cổ phiếu (lần mua đầu)
+Average Cost (Initial Buy)¦Giá vốn trung bình (lần mua đầu)
+Average Cost Basis¦Giá vốn trung bình
+Initial Buy Date (Initial Buy)¦Ngày mua đầu tiên
+Platform¦Nơi giữ
+Select Platform¦Chọn nơi giữ
+Add Custom Platform¦Thêm nơi giữ khác
+Add New Platform¦Thêm nơi giữ mới
+Select Account Type¦Chọn loại tài khoản
+Regular Brokerage¦Tài khoản thường
+529 College Savings¦Tiết kiệm đại học 529
+Add Custom Account Type¦Thêm loại tài khoản khác
+Save All Details¦Lưu tất cả
+Add¦Thêm
+Save¦Lưu
+Remove¦Xóa
+Transaction for¦Giao dịch cho
+Shares¦Số cổ phiếu
+Number of shares¦Số lượng cổ phiếu
+Price per share¦Giá mỗi cổ phiếu
+Transaction Date¦Ngày giao dịch
+Note¦Ghi chú
+Notes¦Ghi chú
+Optional notes¦Ghi chú (tùy chọn)
+Dividend Amount (per share)¦Cổ tức (mỗi cổ phiếu)
+Save Transaction¦Lưu giao dịch
+Enter your Finnhub API Key¦Nhập Finnhub API Key
+Enter your Alpha Vantage API Key¦Nhập Alpha Vantage API Key
+Enter your Financial Modeling Prep API Key¦Nhập Financial Modeling Prep API Key
+Auto-Refresh — Regular Hours (seconds)¦Tự làm mới — giờ giao dịch (giây)
+Auto-Refresh — Pre-Market (seconds)¦Tự làm mới — trước giờ mở cửa (giây)
+Auto-Refresh — After-Hours (seconds)¦Tự làm mới — sau giờ giao dịch (giây)
+Auto-Refresh — Overnight (seconds)¦Tự làm mới — qua đêm (giây)
+Enable Push Notifications¦Bật thông báo
+Enable Notifications¦Bật thông báo
+Security¦Bảo mật
+Sign Out on All Other Devices¦Đăng xuất khỏi các thiết bị khác
+Retirement Goal ($) — for Coast FIRE tracker¦Mục tiêu hưu trí ($) — cho Coast FIRE
+Years Until Retirement — for Coast FIRE tracker¦Số năm tới khi nghỉ hưu — cho Coast FIRE
+Expected Annual Growth Rate (%) — for Coast FIRE tracker¦Tăng trưởng dự kiến mỗi năm (%) — cho Coast FIRE
+Auto-Lock (Idle Timeout)¦Tự khóa khi không dùng
+Lock app after inactivity¦Khóa app khi không dùng
+1 minute¦1 phút
+5 minutes¦5 phút
+10 minutes¦10 phút
+15 minutes¦15 phút
+30 minutes¦30 phút
+Custom¦Tùy chọn
+minutes¦phút
+seconds¦giây
+Set¦Đặt
+Blurs app and requires a 4-digit PIN after inactivity. PIN is set on first lock¦Làm mờ app và yêu cầu PIN 4 số khi không dùng. PIN được đặt ở lần khóa đầu tiên
+Test Lock Now¦Thử khóa ngay
+Reset PIN¦Đặt lại PIN
+Unlock with¦Mở khóa bằng
+fingerprint / face¦vân tay / khuôn mặt
+Checking this device¦Đang kiểm tra thiết bị
+Save Settings¦Lưu cài đặt
+Stock Split Adjustment¦Điều chỉnh chia tách cổ phiếu
+Adjusts all transactions for the selected stock. Total cost basis stays unchanged¦Điều chỉnh mọi giao dịch của mã đã chọn. Tổng giá vốn không đổi
+Stock Symbol¦Mã cổ phiếu
+Select stock¦Chọn cổ phiếu
+Select holding¦Chọn mã
+Select¦Chọn
+Split Type¦Loại chia tách
+Forward Split (1 → many shares)¦Tách thuận (1 → nhiều cổ phiếu)
+Reverse Split (many → 1 share)¦Gộp (nhiều → 1 cổ phiếu)
+RATIO (e.g. 10 for 10:1)¦TỶ LỆ (vd 10 cho 10:1)
+Apply Split¦Áp dụng
+Set Price Alert for¦Đặt cảnh báo giá cho
+Set Price Alert¦Đặt cảnh báo giá
+Alert Type¦Loại cảnh báo
+Single Price¦Một mức giá
+Price Range¦Khoảng giá
+Condition¦Điều kiện
+Price is above¦Giá cao hơn
+Price is below¦Giá thấp hơn
+Target Price¦Giá mục tiêu
+Lower Bound¦Mức dưới
+Upper Bound¦Mức trên
+Save Alert¦Lưu cảnh báo
+Active Price Alerts¦Cảnh báo giá đang bật
+All Saved Symbols¦Tất cả mã đã lưu
+Dividend Income Tracker¦Theo dõi thu nhập cổ tức
+Auto-Fetch All Dividends¦Tự lấy mọi cổ tức
+Fetches dividend history from Yahoo Finance for all stocks/funds. Only adds new entries — won't duplicate existing ones¦Lấy lịch sử cổ tức từ Yahoo Finance cho mọi mã. Chỉ thêm mục mới, không bị trùng
+Tax Lots¦Các lô tính thuế
+Portfolio¦Danh mục
+Total Value¦Tổng giá trị
+Keyboard shortcuts¦Phím tắt
+Toggle dark mode¦Đổi nền tối
+Refresh prices¦Làm mới giá
+Stocks tab¦Tab cổ phiếu
+Funds tab¦Tab quỹ
+Watchlist tab¦Tab theo dõi
+News tab¦Tab tin tức
+Compact view toggle¦Bật/tắt kiểu gọn
+This panel¦Bảng này
+Session Locked¦Đã khóa
+Enter your PIN to continue¦Nhập PIN để tiếp tục
+Enter the 6-digit code sent to your email¦Nhập mã 6 số đã gửi tới email
+Verify Code¦Xác nhận mã
+Cancel — go back¦Hủy — quay lại
+Forgot PIN? Reset via email¦Quên PIN? Đặt lại qua email
+Are you sure?¦Bạn chắc chứ?
+Are you sure¦Bạn chắc chứ
+Confirm Delete¦Xác nhận xóa
+Close¦Đóng
+Backup¦Sao lưu
+Email Backup Now¦Sao lưu qua email ngay
+Telegram Backup Now¦Sao lưu qua Telegram ngay
+Email auto-backup¦Tự sao lưu qua email
+Pause Auto-Backup¦Tạm dừng tự sao lưu
+Telegram auto-backup (daily)¦Tự sao lưu qua Telegram (hằng ngày)
+Import / Export¦Nhập / xuất
+Export Data¦Xuất dữ liệu
+Restores a file made with Export Data¦Khôi phục file đã tạo bằng Xuất dữ liệu
+Import Export File (.json)¦Nhập file đã xuất (.json)
+Broker files (sort & check)¦File từ broker (phân loại & kiểm tra)
+Import Broker CSV¦Nhập CSV từ broker
+Find Duplicates¦Tìm giao dịch trùng
+Compare with broker positions¦So với vị thế ở broker
+One row per symbol: total shares and average cost across all accounts¦Mỗi mã một dòng: tổng số cổ phiếu và giá vốn trung bình của mọi tài khoản
+Export for Yahoo Finance¦Xuất cho Yahoo Finance
+Restore Backup¦Khôi phục bản sao lưu
+Paste backup JSON from your email, then click Restore¦Dán JSON sao lưu từ email rồi bấm Khôi phục
+Paste JSON here¦Dán JSON vào đây
+Restore Now¦Khôi phục ngay
+Restore¦Khôi phục
+Undo & Snapshots¦Hoàn tác & bản lưu
+A copy of your data is saved automatically before imports, duplicate clean-up, stock splits, restores and Clear All (last 10 kept)¦Dữ liệu được tự lưu trước khi nhập, dọn trùng, chia tách, khôi phục và Xóa tất cả (giữ 10 bản gần nhất)
+Undo last change¦Hoàn tác thay đổi cuối
+Save snapshot now¦Lưu bản ngay
+Danger Zone¦Khu vực nguy hiểm
+Permanently erases every stock, fund, and transaction. Export a backup first¦Xóa vĩnh viễn mọi cổ phiếu, quỹ và giao dịch. Hãy xuất bản sao lưu trước
+Clear All Data¦Xóa tất cả dữ liệu
+Trade Scenarios¦Kịch bản giao dịch
+Add Scenario¦Thêm kịch bản
+Scenario Name¦Tên kịch bản
+Entry Low $¦Giá vào thấp $
+Entry High $¦Giá vào cao $
+Stop Loss $¦Cắt lỗ $
+Stop Type¦Loại cắt lỗ
+Stop-Market (exit any price)¦Stop-Market (bán ở mọi giá)
+Stop-Limit (hold if gap)¦Stop-Limit (giữ nếu giá nhảy)
+TP2 $ (optional)¦TP2 $ (tùy chọn)
+TP3 $ (optional)¦TP3 $ (tùy chọn)
+Save Scenario¦Lưu kịch bản
+Portfolio Verification Dashboard¦Bảng đối chiếu danh mục
+Compare app data vs your actual brokerage holdings. Yellow = shares. Blue = cost basis¦So dữ liệu app với vị thế thật ở broker. Vàng = số cổ phiếu. Xanh = giá vốn
+Filter by symbol¦Lọc theo mã
+All stocks¦Tất cả cổ phiếu
+Mismatches only¦Chỉ mã lệch
+Not yet verified¦Chưa đối chiếu
+Verified only¦Chỉ mã đã đối chiếu
+App Shares¦Số trong app
+Cost Basis¦Giá vốn
+Actual Shares¦Số thực tế
+Diff¦Lệch
+Status¦Trạng thái
+Verified¦Đã đối chiếu
+Fix All Discrepancies¦Sửa mọi chỗ lệch
+Mark All Verified¦Đánh dấu tất cả đã đối chiếu
+Send Report¦Gửi báo cáo
+See exactly how many shares of each stock are held at each brokerage platform¦Xem mỗi mã giữ bao nhiêu cổ phiếu ở từng broker
+All Platforms¦Tất cả nơi giữ
+Multi-platform only¦Chỉ mã giữ ở nhiều nơi
+Single platform only¦Chỉ mã giữ ở một nơi
+Unknown platform¦Chưa rõ nơi giữ
+Total Shares¦Tổng số cổ phiếu
+Platform Breakdown¦Chi tiết theo nơi giữ
+Platforms¦Nơi giữ
+Configured¦Đã cài đặt
+Not configured¦Chưa cài đặt
+Telegram backups are disabled until you enter credentials below¦Sao lưu Telegram đang tắt cho tới khi nhập thông tin bên dưới
+Telegram Credentials¦Thông tin Telegram
+Send test message¦Gửi tin thử
+Clear cache and reload¦Xóa cache và tải lại
+Position Concentration¦Mức tập trung vị thế
+No holdings match this combination¦Không có mã nào khớp
+No holdings match these filters¦Không có mã nào khớp bộ lọc
+Type¦Loại
+Value¦Giá trị
+Share¦Tỷ trọng
+Cumulative¦Cộng dồn
+No earnings reports in the next 90 days¦Không có báo cáo lợi nhuận trong 90 ngày tới
+Date¦Ngày
+Days Away¦Còn mấy ngày
+No data problems found¦Không thấy vấn đề dữ liệu
+Wash sale check¦Kiểm tra wash sale
+No wash sale risk found¦Không thấy rủi ro wash sale
+Unassigned account type¦Chưa gán loại tài khoản
+Your portfolio is empty¦Danh mục đang trống
+No mutual funds yet¦Chưa có quỹ nào
+Nothing on your watchlist¦Danh sách theo dõi đang trống
+Your watchlist is empty¦Danh sách theo dõi đang trống
+Type a ticker symbol above and click Add to track your first stock¦Nhập mã ở trên rồi bấm Thêm để theo dõi cổ phiếu đầu tiên
+Open¦Mở
+Ticker¦Mã
+Total P/L¦Tổng lời/lỗ
+Total P/L %¦Tổng lời/lỗ %
+Today $¦Hôm nay $
+Today %¦Hôm nay %
+No transactions recorded¦Chưa có giao dịch
+Edit¦Sửa
+Delete¦Xóa
+Position Closed¦Vị thế đã đóng
+Last Known Price¦Giá gần nhất
+Get Quote¦Lấy giá
+Missing Shares/Data¦Thiếu dữ liệu
+Action Required¦Cần làm
+Log a BUY transaction¦Thêm một giao dịch MUA
+Target¦Mục tiêu
+High / Low¦Cao / thấp
+Prev Close¦Đóng cửa trước
+Avg. Cost¦Giá vốn TB
+Avg Cost¦Giá vốn TB
+Total Cost Basis¦Tổng giá vốn
+Total Cost¦Tổng giá vốn
+Original Cost Basis¦Giá vốn ban đầu
+Orig. Shares Bought¦Số mua ban đầu
+Orig. Total Cost¦Tổng vốn ban đầu
+Orig. Avg. Cost¦Giá vốn TB ban đầu
+Shares Sold¦Số đã bán
+Remaining¦Còn lại
+True Total P/L¦Tổng lời/lỗ thật
+Realized + Unrealized on full original position¦Đã chốt + chưa chốt của cả vị thế ban đầu
+52W Low¦Đáy 52T
+52W High¦Đỉnh 52T
+Sector¦Ngành
+Add to Portfolio¦Thêm vào danh mục
+Set Target¦Đặt mục tiêu
+Simulator¦Mô phỏng
+Earnings¦Báo cáo lợi nhuận
+Analyst Rating¦Đánh giá của chuyên gia
+Analyst Consensus¦Đồng thuận chuyên gia
+Next Earnings¦Báo cáo sắp tới
+Next ER¦Báo cáo tới
+What-If Scenario¦Kịch bản giả định
+View Tax Lots¦Xem các lô tính thuế
+Log Dividend¦Ghi cổ tức
+Edit Position¦Sửa vị thế
+Re-open Position (Buy)¦Mở lại vị thế (Mua)
+Partial Sell¦Bán một phần
+tap card to see chart¦bấm thẻ để xem biểu đồ
+More Info¦Xem thêm
+Less Info¦Ẩn bớt
+News¦Tin tức
+Price Targets¦Giá mục tiêu
+Fundamentals¦Chỉ số cơ bản
+Tax Calculator¦Tính thuế
+None¦Không có
+Scan Results¦Kết quả quét
+Error¦Lỗi
+Success¦Thành công
+Asset Allocation Breakdown by Industry¦Phân bổ tài sản theo ngành
+Unchanged¦Không đổi
+No stocks or funds saved yet¦Chưa lưu cổ phiếu hay quỹ nào
+Stocks¦Cổ phiếu
+Funds¦Quỹ
+No open lots found¦Không có lô đang giữ
+No open lots¦Không có lô đang giữ
+Open Lots¦Lô đang giữ
+Unrealized G/L¦Lời/lỗ chưa chốt
+Buy Date¦Ngày mua
+Cost/Share¦Vốn/cổ phiếu
+Cur. Value¦Giá trị hiện tại
+Term¦Thời hạn
+All-Time Income¦Tổng thu nhập từ trước
+All-Time¦Từ trước tới nay
+Monthly Avg¦TB mỗi tháng
+By Symbol¦Theo mã
+Yield on Cost¦Lợi suất trên vốn
+Current Yield¦Lợi suất hiện tại
+Active Alerts¦Cảnh báo đang bật
+No active alerts set¦Chưa đặt cảnh báo nào
+Triggered Alerts (History)¦Cảnh báo đã kích hoạt
+No alerts have triggered yet¦Chưa có cảnh báo nào kích hoạt
+Loading market news¦Đang tải tin thị trường
+No news available right now¦Hiện chưa có tin
+No relevant news articles found at this time¦Hiện chưa có tin liên quan
+No holdings found¦Không có mã nào
+No active holdings found¦Không có mã đang giữ
+From closed/partial sells¦Từ các lần bán
+Total Return¦Tổng lợi nhuận
+Sector Allocation¦Phân bổ theo ngành
+By Platform¦Theo nơi giữ
+By Asset Type¦Theo loại tài sản
+Top 5 Performers¦5 mã tốt nhất
+Bottom 3 Performers¦3 mã tệ nhất
+Unrealized¦Chưa chốt
+Realized¦Đã chốt
+Return¦Lợi nhuận
+Return %¦Lợi nhuận %
+Short-Term Realized¦Đã chốt ngắn hạn
+Long-Term Realized¦Đã chốt dài hạn
+Est. Total Tax¦Tổng thuế ước tính
+Unrealized (Open)¦Chưa chốt (đang giữ)
+Open lots — sorted by days to long-term status¦Lô đang giữ — sắp theo số ngày tới dài hạn
+Sale Price¦Giá bán
+Gain / Loss¦Lời / lỗ
+Gain/Loss¦Lời/lỗ
+Active days¦Số ngày có giao dịch
+Last 52 weeks¦52 tuần qua
+Avg per active day¦TB mỗi ngày giao dịch
+Buy amounts only¦Chỉ tính tiền mua
+Less¦Ít
+More buys¦Mua nhiều hơn
+Sell-only day¦Ngày chỉ bán
+Upcoming events for your holdings — next 90 days. Fetched live from Yahoo Finance¦Sự kiện sắp tới của các mã đang giữ — 90 ngày tới, lấy trực tiếp từ Yahoo Finance
+Loading upcoming events¦Đang tải sự kiện
+Earnings reports¦Báo cáo lợi nhuận
+Next 90 days¦90 ngày tới
+Ex-dividend dates¦Ngày giao dịch không hưởng quyền
+Symbols checked¦Số mã đã kiểm tra
+Active positions¦Vị thế đang giữ
+Portfolio Data Overview¦Tổng quan dữ liệu
+Total symbols¦Tổng số mã
+Total transactions¦Tổng số giao dịch
+Price alerts¦Cảnh báo giá
+History points¦Số điểm lịch sử
+Refreshed at¦Làm mới lúc
+Current Portfolio¦Danh mục hiện tại
+Weekly contribution ($)¦Góp mỗi tuần ($)
+Years to invest¦Số năm đầu tư
+Target goal ($, optional)¦Mục tiêu ($, tùy chọn)
+To hit¦Để đạt
+enough¦đủ
+No recurring buys scheduled¦Chưa có lịch mua định kỳ
+Add New Recurring Buy¦Thêm lịch mua định kỳ
+Amount ($)¦Số tiền ($)
+Frequency¦Tần suất
+Weekly¦Hằng tuần
+Bi-Weekly¦Hai tuần một lần
+Monthly¦Hằng tháng
+Annual¦Hằng năm
+Start Date¦Ngày bắt đầu
+Scheduled Buys¦Lịch mua
+Reminders only — no trades are executed automatically¦Chỉ nhắc nhở — app không tự đặt lệnh
+To reach¦Để đạt
+Target ($)¦Mục tiêu ($)
+Total portfolio¦Cả danh mục
+Avg contribution¦Góp trung bình
+At 7% you need¦Ở mức 7% cần
+Grand Total Goal¦Mục tiêu tổng
+Total portfolio value¦Tổng giá trị danh mục
+No target¦Chưa có mục tiêu
+On target¦Đúng mục tiêu
+Already on target¦Đã đúng mục tiêu
+Current %¦Hiện tại %
+Target %¦Mục tiêu %
+Current¦Hiện tại
+This week¦Tuần này
+Estimates only. Not financial advice¦Chỉ là ước tính. Không phải lời khuyên tài chính
+Alert¦Cảnh báo
+Add Alert¦Thêm cảnh báo
+Dismiss¦Bỏ qua
+Analysing your holdings¦Đang phân tích danh mục
+Suggestions based on your avg cost basis¦Gợi ý theo giá vốn trung bình
+Gain targets¦Mục tiêu lời
+Stop-loss¦Cắt lỗ
+Break-even¦Hòa vốn
+52-week¦52 tuần
+Reset dismissed¦Hiện lại mục đã bỏ qua
+All caught up¦Đã xem hết
+No new suggestions — all alerts are already set, or have been dismissed¦Không có gợi ý mới — mọi cảnh báo đã đặt hoặc đã bỏ qua
+Loading fundamentals¦Đang tải chỉ số
+Failed to load fundamentals¦Không tải được chỉ số
+Valuation¦Định giá
+Quality¦Chất lượng
+Loading benchmark data¦Đang tải dữ liệu thị trường
+Your Portfolio¦Danh mục của bạn
+Concentration Warnings¦Cảnh báo tập trung
+First Buy¦Mua lần đầu
+Hold¦Giữ
+Entry¦Vào
+Exit¦Ra
+Avg Entry¦Giá vào TB
+Exit Price¦Giá ra
+Win Rate¦Tỷ lệ thắng
+Max Drawdown¦Mức giảm lớn nhất
+Best Day¦Ngày tốt nhất
+Worst Day¦Ngày xấu nhất
+Best Day (Actual)¦Ngày tốt nhất (thực tế)
+Worst Day (Actual)¦Ngày xấu nhất (thực tế)
+Monthly Average¦Trung bình mỗi tháng
+Paying Symbols¦Mã có trả cổ tức
+Trailing 12M¦12 tháng qua
+Per Month¦Mỗi tháng
+No dividend history¦Chưa có lịch sử cổ tức
+Predicted Next Payouts¦Dự đoán lần trả tới
+Est. Date¦Ngày ước tính
+Last Amt¦Lần trước
+Predictions based on your recorded dividend history. Dates are estimates only¦Dự đoán theo lịch sử cổ tức đã ghi. Ngày chỉ là ước tính
+Correlation Matrix¦Ma trận tương quan
+Negative (diversifying)¦Âm (giúp đa dạng hóa)
+Drops to¦Giảm còn
+Drawdown Stress Test¦Kiểm tra khi thị trường giảm sâu
+Historical market drawdowns applied to current portfolio value. For illustration only¦Áp các đợt giảm lịch sử vào danh mục hiện tại. Chỉ để minh họa
+Tax-Loss Harvesting¦Bán lỗ để giảm thuế
+Tax-Loss Harvesting Opportunities¦Cơ hội bán lỗ để giảm thuế
+Unrealized Loss¦Lỗ chưa chốt
+AI Explain¦AI giải thích
+90% Confidence VaR¦VaR độ tin cậy 90%
+95% Confidence VaR¦VaR độ tin cậy 95%
+99% Confidence VaR¦VaR độ tin cậy 99%
+10% chance of losing more than this in 24h¦10% khả năng lỗ hơn mức này trong 24 giờ
+5% chance of losing more than this in 24h¦5% khả năng lỗ hơn mức này trong 24 giờ
+1% chance of losing more than this in 24h¦1% khả năng lỗ hơn mức này trong 24 giờ
+Avg loss on worst 5% of days¦Lỗ TB trong 5% ngày xấu nhất
+Historical vs Parametric VaR¦VaR lịch sử và VaR tham số
+Confidence¦Độ tin cậy
+Loss days¦Ngày lỗ
+Near zero¦Gần như không đổi
+Gain days¦Ngày lời
+AI Risk Analysis¦AI phân tích rủi ro
+Projected Annual¦Dự kiến cả năm
+Daily Income¦Thu nhập mỗi ngày
+12-Month Dividend Waterfall¦Dòng cổ tức 12 tháng
+Yield¦Lợi suất
+Next Est¦Lần tới (ước tính)
+Tax Year¦Năm thuế
+Export CSV¦Xuất CSV
+Short-Term Net¦Ròng ngắn hạn
+Long-Term Net¦Ròng dài hạn
+Total Net¦Tổng ròng
+Description¦Mô tả
+Date Acquired¦Ngày mua
+Date Sold¦Ngày bán
+Proceeds¦Tiền thu về
+Fetching¦Đang lấy dữ liệu
+Fetching data¦Đang lấy dữ liệu
+Could not fetch earnings data¦Không lấy được dữ liệu báo cáo
+No dividend data found. This stock may not pay dividends¦Không có dữ liệu cổ tức. Mã này có thể không trả cổ tức
+(passed)¦(đã qua)
+(Today!)¦(Hôm nay!)
+Last Ex-Div Date¦Ngày không hưởng quyền gần nhất
+Est. Next Payment¦Lần trả tới (ước tính)
+Amount / Share¦Số tiền / cổ phiếu
+Your Recorded Payments¦Các khoản đã ghi
+Could not fetch dividend data¦Không lấy được dữ liệu cổ tức
+Expected move¦Biến động dự kiến
+Deviation¦Độ lệch
+Beta vs portfolio¦Beta so với danh mục
+Hist avg daily¦TB ngày lịch sử
+Rescan¦Quét lại
+How Anomaly Detection Works¦Cách dò bất thường
+Anomalies Detected¦Phát hiện bất thường
+All Clear — No Anomalies¦Ổn — không có bất thường
+Normal Movers¦Biến động bình thường
+Expected¦Dự kiến
+AI is analyzing the anomalies¦AI đang phân tích bất thường
+Ask¦Hỏi
+Suggested Questions¦Câu hỏi gợi ý
+Clear chat¦Xóa chat
+Cleanup Advice¦Gợi ý dọn dẹp
+Rebalance Plan¦Kế hoạch cân bằng
+5–10yr Outlook¦Triển vọng 5–10 năm
+No Overlap Detected¦Không có trùng lặp
+Identical Index Funds¦Quỹ cùng chỉ số
+Shadow Overlap¦Chồng lấn ngầm
+Holdings by Category¦Các mã theo nhóm
+Category¦Nhóm
+Your Holdings¦Mã đang giữ
+How Overlap Detection Works¦Cách dò trùng lặp
+Analyzing your portfolio¦Đang phân tích danh mục
+Done Reading¦Đã đọc xong
+Total Portfolio¦Cả danh mục
+Direct Stocks¦Cổ phiếu trực tiếp
+ETFs & Funds¦ETF & quỹ
+Over 10% Exposure¦Tỷ trọng trên 10%
+No individual stocks found¦Không có cổ phiếu riêng lẻ
+Taxable gain¦Lời chịu thuế
+Est. tax (this plan)¦Thuế ước tính (kế hoạch này)
+Est. tax¦Thuế ước tính
+Account¦Tài khoản
+Bought¦Đã mua
+Cost/sh¦Vốn/cổ phiếu
+Gain¦Lời
+Stock¦Cổ phiếu
+Long-term loss¦Lỗ dài hạn
+Short-term loss¦Lỗ ngắn hạn
+Value now¦Giá trị hiện tại
+Plan by¦Lập kế hoạch theo
+Target weight¦Tỷ trọng mục tiêu
+Target weight (%)¦Tỷ trọng mục tiêu (%)
+Shares to sell¦Số cổ phiếu bán
+Federal long-term rate¦Thuế liên bang dài hạn
+Federal bracket (short-term)¦Bậc thuế liên bang (ngắn hạn)
+California rate (%)¦Thuế California (%)
+Sell Roth/IRA shares first (no tax)¦Bán cổ phiếu Roth/IRA trước (không thuế)
+Proceeds stay invested (e.g. into another fund)¦Tiền bán vẫn đầu tư tiếp (vd vào quỹ khác)
+Offset with harvested losses¦Bù bằng lỗ đã chốt
+Est. tax now¦Thuế ước tính hiện tại
+Losses you could harvest¦Các khoản lỗ có thể chốt
+Est. tax after harvesting¦Thuế ước tính sau khi chốt lỗ
+Before December 31¦Trước ngày 31 tháng 12
+Short-term¦Ngắn hạn
+Long-term¦Dài hạn
+No sales in taxable accounts this year¦Năm nay chưa bán gì trong tài khoản chịu thuế
+Holding¦Mã
+No taxable lots at a loss¦Không có lô chịu thuế nào đang lỗ
+Turning long-term before year-end¦Sắp thành dài hạn trước cuối năm
+Gain now¦Lời hiện tại
+Long-term on¦Thành dài hạn ngày
+Planned long-term gain ($)¦Lời dài hạn dự định ($)
+Last 12 months¦12 tháng qua
+Next 12 months (est.)¦12 tháng tới (ước tính)
+Portfolio yield¦Lợi suất danh mục
+Next 12 months, by month (est.)¦12 tháng tới, theo tháng (ước tính)
+By year¦Theo năm
+Dividend payers¦Mã trả cổ tức
+Shares now¦Số cổ phiếu hiện tại
+Per share, 12 mo¦Mỗi cổ phiếu, 12 tháng
+Next 12 mo (est.)¦12 tháng tới (ước tính)
+Loading dividend history¦Đang tải lịch sử cổ tức
+Use for¦Dùng để
+Compare¦So sánh
+Choose files¦Chọn file
+Drop CSV / JSON files here or click to browse¦Thả file CSV / JSON vào đây hoặc bấm để chọn
+Allowed transaction types¦Loại giao dịch được nhập
+Process Files →¦Xử lý file →
+Files Processed¦File đã xử lý
+Total Found¦Tổng tìm thấy
+New¦Mới
+Duplicates¦Trùng
+Possible (you decide)¦Có thể trùng (bạn quyết định)
+Import¦Nhập
+Source¦Nguồn
+Back¦Quay lại
+Import New Transactions¦Nhập giao dịch mới
+Missing¦Thiếu
+Ticked¦Đã chọn
+Result¦Kết quả
+Copy list¦Chép danh sách
+Copy details¦Chép chi tiết
+No funds¦Không có quỹ
+Unknown¦Không rõ
+PAYS THIS MONTH¦TRẢ THÁNG NÀY
+Balanced¦Cân bằng
+Why are you watching this?¦Vì sao theo dõi mã này?
+Save Note¦Lưu ghi chú
+Save Target¦Lưu mục tiêu
+Buy Target (≤ this price, alert turns green)¦Giá mua (≤ giá này, cảnh báo màu xanh)
+Sell Target (≥ this price, alert turns red)¦Giá bán (≥ giá này, cảnh báo màu đỏ)
+Current price¦Giá hiện tại
+If I invest $¦Nếu đầu tư $
+At price $¦Ở giá $
+No Finnhub API key set. Add it in Settings¦Chưa có Finnhub API key. Thêm trong Cài đặt
+EPS estimate¦EPS dự kiến
+Earnings approaching — expect volatility¦Sắp báo cáo lợi nhuận — giá có thể biến động
+Price target¦Giá mục tiêu
+Loading snapshots¦Đang tải các bản lưu
+No duplicate transactions found¦Không có giao dịch trùng
+Duplicate Transactions¦Giao dịch trùng
+Connect your 401k app¦Kết nối app 401k
+Connect 401k app¦Kết nối app 401k
+Cost (Fidelity)¦Vốn (Fidelity)
+True cost¦Vốn thật
+Cost¦Vốn
+% of acct¦% tài khoản
+Show matching positions too¦Hiện cả vị thế đã khớp
+This app¦App này
+Choose Positions CSV¦Chọn CSV vị thế
+Mismatches¦Số mã lệch
+Not checked¦Chưa kiểm tra
+Action needed¦Cần xử lý
+Fix needed¦Cần sửa
+Match¦Khớp
+No stocks match filter¦Không có mã nào khớp bộ lọc
+All shares already match¦Mọi số cổ phiếu đã khớp
+Report sent to Telegram¦Đã gửi báo cáo qua Telegram
+Failed to send¦Gửi không được
+Has untagged¦Có mục chưa gán
+No signals for your current holdings¦Chưa có tín hiệu cho các mã đang giữ
+No strong picks outside your portfolio right now¦Hiện chưa có lựa chọn mạnh ngoài danh mục
+In Portfolio¦Có trong danh mục
+Not owned¦Chưa có
+Volume¦Khối lượng
+Signal Score¦Điểm tín hiệu
+No open positions¦Không có vị thế mở
+No closed trades yet¦Chưa có giao dịch đã đóng
+Reason¦Lý do
+Sell Price Per Share¦Giá bán mỗi cổ phiếu
+Cost Basis Per Share¦Giá vốn mỗi cổ phiếu
+Holding Period¦Thời gian giữ
+State¦Tiểu bang
+Enter values above to calculate¦Nhập số ở trên để tính
+Enter valid values above¦Nhập số hợp lệ ở trên
+Estimates only — consult a tax advisor¦Chỉ là ước tính — hãy hỏi chuyên gia thuế
+Total Tax¦Tổng thuế
+Net After Tax¦Còn lại sau thuế
+Effective Tax Rate¦Thuế suất thực
+Combined Rate¦Thuế suất gộp
+Loss — No Tax Owed¦Lỗ — không phải đóng thuế
+SCENARIO A — CURRENT PACE¦KỊCH BẢN A — TỐC ĐỘ HIỆN TẠI
+SCENARIO B — MAX CONTRIBUTIONS¦KỊCH BẢN B — GÓP TỐI ĐA
+Claim at 62 (early)¦Nhận lúc 62 (sớm)
+Claim at 67 (FRA)¦Nhận lúc 67 (đủ tuổi)
+Claim at 70 (max)¦Nhận lúc 70 (tối đa)
+Full benefit¦Đủ quyền lợi
+Age¦Tuổi
+Year¦Năm
+IRS Max¦Tối đa IRS
+Contrib A¦Góp A
+Contrib B¦Góp B
+Balance A¦Số dư A
+Balance B¦Số dư B
+Please enter your annual salary¦Hãy nhập lương năm
+Your 401k Analysis¦Phân tích 401k của bạn
+Progress to 2026 IRS Limit¦Tiến độ tới mức IRS 2026
+Monthly Action Plan¦Kế hoạch mỗi tháng
+Current contribution¦Đang góp
+Gap to max out¦Còn thiếu để góp tối đa
+Your Accounts¦Tài khoản của bạn
+Recommended Withdrawal Order¦Thứ tự rút tiền đề nghị
+Strategy comparison¦So sánh chiến lược
+Lifetime Tax¦Thuế cả đời
+After-Tax Estate¦Tài sản để lại sau thuế
+Spend¦Chi tiêu
+Fed Tax¦Thuế liên bang
+St Tax¦Thuế tiểu bang
+Not available¦Không có
+No material change¦Không có thay đổi đáng kể
+Saved¦Đã lưu
+Settings saved¦Đã lưu cài đặt
+Refreshing¦Đang làm mới
+Updating¦Đang cập nhật
+Biggest Loss Today¦Giảm mạnh nhất hôm nay
+1 Month¦1 tháng
+Pre-Market¦Trước giờ mở cửa
+After-Hours¦Sau giờ giao dịch
+Overnight¦Qua đêm
+Market Open¦Thị trường đang mở
+Market Closed¦Thị trường đã đóng
+Telegram Setup¦Cài đặt Telegram
+Vol¦Biến động
+Div¦Cổ tức
+since the close¦từ lúc đóng cửa
+Open:¦Mở cửa:
+Scans all your holdings: price, 1D/5D moves, earnings in the next 7 days, weight, and SPY/QQQ comparison. Deep analysis for every holding with a trigger. Runs automatically each time you open the app, after prices refresh¦Quét toàn bộ danh mục: giá, 1D/5D, báo cáo lợi nhuận 7 ngày tới, tỷ trọng, so với SPY/QQQ. Phân tích sâu mọi mã có trigger. Tự chạy mỗi lần mở app, sau khi giá được làm mới
+Daily Review — Quick Scan + Deep Dive¦Đánh giá hằng ngày — quét nhanh + phân tích sâu`;
+  const exact = new Map(), lower = new Map(), toEn = new Map();
+  DICT.trim().split('\n').forEach(l => {
+    const [en, vi] = l.split('¦');
+    exact.set(en, vi);
+    const k = en.toLowerCase();
+    if (!lower.has(k)) lower.set(k, vi);
+  });
+  const RULES = [
+    [/^Welcome, (.+)$/, m => 'Chào, ' + m[1]],
+    [/^Summary of (\d+) item\(s\)$/, m => 'Tóm tắt ' + m[1] + ' mã'],
+    [/^(Gained|Lost)$/, m => m[1] === 'Gained' ? 'Tăng' : 'Giảm'],
+    [/^today, a change of$/, () => 'hôm nay, thay đổi'],
+    [/^You have (\S+) — need (\S+) more\.?$/, m => 'Bạn có ' + m[1] + ' — còn cần ' + m[2] + '.'],
+    [/^(\d+) (Peaceful|Moderate|Restless|Alarming)$/, m => m[1] + ' ' + { Peaceful: 'Yên tâm', Moderate: 'Vừa phải', Restless: 'Bất an', Alarming: 'Báo động' }[m[2]]],
+    [/^([\d.,]+) shares$/, m => m[1] + ' cổ phiếu'],
+    [/^([\d.,]+) shares @ (\S+)$/, m => m[1] + ' cổ phiếu @ ' + m[2]],
+    [/^Shares: ([\d.,]+) @ (\S+) per share$/, m => 'Số cổ phiếu: ' + m[1] + ' @ ' + m[2] + ' mỗi cổ phiếu'],
+    [/^([\d.]+%) of (52W|52-week)? ?range$/, m => m[1] + (m[2] ? ' biên độ 52 tuần' : ' biên độ')],
+    [/^(\d+) (positions?|stocks?|platforms?|holdings?|funds?|transactions?|buy transactions)$/, m => m[1] + ' ' + { position: 'vị thế', stock: 'cổ phiếu', platform: 'nơi giữ', holding: 'mã', fund: 'quỹ', transaction: 'giao dịch', 'buy transaction': 'lần mua' }[m[2].replace(/s$/, '')]],
+    [/^In (\d+) days?$/i, m => 'Còn ' + m[1] + ' ngày'],
+    [/^\(in (\d+)d\)$/, m => '(còn ' + m[1] + ' ngày)'],
+    [/^(\d+) (hours?|minutes?|seconds?|days?|years?|yrs|weeks?|months?)( ago)?$/, m => m[1] + ' ' + { h: 'giờ', mi: 'phút', s: 'giây', d: 'ngày', y: 'năm', w: 'tuần', mo: 'tháng' }[/^m/.test(m[2]) ? m[2].slice(0, 2) : m[2][0]] + (m[3] ? ' trước' : '')],
+    [/^Checked (\d+) holdings\.$/, m => 'Đã kiểm tra ' + m[1] + ' mã.'],
+    [/^Show all (\d+)$/, m => 'Hiện tất cả ' + m[1]],
+    [/^No news found for (\S+) in the last 7 days\.?$/, m => 'Không có tin về ' + m[1] + ' trong 7 ngày qua.'],
+    [/^Loading news for (\S+?)(…|\.\.\.)$/, m => 'Đang tải tin về ' + m[1] + '…'],
+  ];
+
+  function core(t) { // one phrase, already trimmed
+    if (exact.has(t)) return exact.get(t);
+    for (const [re, f] of RULES) { const m = re.exec(t); if (m) return f(m); }
+    const p = /^((?:ℹ|[^\p{L}\p{N}$%(<+])*)(.*?)(\s*\(\d+\))?([\s:.…!▼▲▾▴→›]*)$/su.exec(t);
+    const w = p && p[2];
+    if (!w) return null;
+    let vi = exact.get(w);
+    // A short all-caps word may be a ticker (COST, NOW, OPEN), so it needs an exact entry
+    if (vi == null && !/^[A-Z.]{1,5}$/.test(w)) {
+      vi = lower.get(w.toLowerCase());
+      if (vi != null && w === w.toUpperCase()) vi = vi.toUpperCase();
+    }
+    if (vi == null && w !== t) for (const [re, f] of RULES) { const m = re.exec(w); if (m) { vi = f(m); break; } }
+    return vi == null ? null : p[1] + vi + (p[3] || '') + p[4];
+  }
+  function tr(s) {
+    const m = /^(\s*)(.*?)(\s*)$/s.exec(s), t = m[2].replace(/\s+/g, ' ');
+    if (t.length < 2 || !/[A-Za-z]{2}/.test(t)) return s;
+    let out = core(t);
+    if (out == null && / [·|] /.test(t)) {
+      let hit = false;
+      const parts = t.split(/( [·|] )/).map(x => { const r = one(x); if (r !== x) hit = true; return r; });
+      if (hit) out = parts.join('');
+    }
+    if (out == null) { const r = one(t); if (r !== t) out = r; }
+    return out == null ? s : m[1] + out + m[3];
+  }
+  function one(t) { // phrase, or "Label: value"
+    const c = core(t);
+    if (c != null) return c;
+    const m = /^([^:]{2,45}): (.+)$/s.exec(t), l = m && core(m[1]);
+    return l == null ? t : l + ': ' + (core(m[2]) || m[2]);
+  }
+
+  const ATTRS = ['title', 'placeholder', 'aria-label'];
+  const SKIP = 'script,style,textarea,code,pre,[data-no-i18n],[contenteditable="true"]';
+  const texts = new Map(), attrs = new Map();   // node -> { en, vi }
+  let vi = false, observer = null;
+
+  function doText(n) {
+    const rec = texts.get(n);
+    if (rec && rec.vi === n.data) return;
+    const host = n.parentElement;
+    if (!host || host.closest(SKIP)) return;
+    if (host.closest('.loading') && /empty/.test(n.data)) return;   // the app looks for this word
+    const out = tr(n.data);
+    if (out === n.data) return;
+    if (host.tagName === 'OPTION' && !host.hasAttribute('value')) host.setAttribute('value', host.value); // keep the real value
+    texts.set(n, { en: n.data, vi: out });
+    toEn.set(out.trim(), n.data.trim());
+    n.data = out;
+  }
+  function doAttrs(el) {
+    if (el.closest(SKIP) && el.tagName !== 'TEXTAREA') return;
+    for (const a of ATTRS) {
+      const v = el.getAttribute(a);
+      if (!v) continue;
+      const rec = attrs.get(el) || {};
+      if (rec[a] && rec[a].vi === v) continue;
+      const out = tr(v);
+      if (out === v) continue;
+      rec[a] = { en: v, vi: out };
+      attrs.set(el, rec);
+      toEn.set(out.trim(), v.trim());
+      el.setAttribute(a, out);
+    }
+  }
+  function walk(root) {
+    if (root.nodeType === 3) return doText(root);
+    if (root.nodeType !== 1) return;
+    doAttrs(root);
+    root.querySelectorAll('[title],[placeholder],[aria-label]').forEach(doAttrs);
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const list = [];
+    while (w.nextNode()) list.push(w.currentNode);
+    list.forEach(doText);
+  }
+  function restore() {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) {
+      const n = w.currentNode, rec = texts.get(n), t = n.data.trim();
+      if (rec && rec.vi === n.data) n.data = rec.en;
+      else if (t && toEn.has(t) && !n.parentElement.closest(SKIP)) n.data = n.data.replace(t, () => toEn.get(t)); // text the app copied while translated
+    }
+    document.querySelectorAll('[title],[placeholder],[aria-label]').forEach(el => {
+      const rec = attrs.get(el) || {};
+      for (const a of ATTRS) {
+        const v = el.getAttribute(a);
+        if (!v) continue;
+        if (rec[a] && rec[a].vi === v) el.setAttribute(a, rec[a].en);
+        else if (toEn.has(v.trim())) el.setAttribute(a, toEn.get(v.trim()));
+      }
+    });
+    texts.clear(); attrs.clear(); toEn.clear();
+  }
+  function prune() { // cards are rebuilt on every price refresh; forget removed nodes
+    for (const n of texts.keys()) if (!n.isConnected) texts.delete(n);
+    for (const n of attrs.keys()) if (!n.isConnected) attrs.delete(n);
+  }
+  function start() {
+    walk(document.body);
+    observer = new MutationObserver(list => {
+      for (const m of list) {
+        if (m.type === 'childList') m.addedNodes.forEach(walk);
+        else if (m.type === 'characterData') doText(m.target);
+        else doAttrs(m.target);
+      }
+      if (texts.size > 20000) prune();
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  }
+
+  ['alert', 'confirm', 'prompt'].forEach(k => {
+    const orig = window[k];
+    if (orig) window[k] = function (msg, ...rest) { return orig.call(window, vi && typeof msg === 'string' ? msg.split('\n').map(tr).join('\n') : msg, ...rest); };
+  });
+
+  function paintButton() {
+    const b = document.getElementById('langToggleBtn');
+    if (!b) return;
+    b.textContent = vi ? '🌐 English' : '🌐 Tiếng Việt';
+    b.title = vi ? 'Switch to English' : 'Đổi sang tiếng Việt';
+    b.setAttribute('aria-label', b.title);
+  }
+  window.setAppLang = function (lang) {
+    const want = lang === 'vi';
+    window.APP_LANG = want ? 'vi' : 'en';
+    try { localStorage.setItem('appLang', window.APP_LANG); } catch (e) {}
+    document.documentElement.lang = window.APP_LANG;
+    if (want !== vi) {
+      vi = want;
+      if (vi) start();
+      else { observer.disconnect(); observer = null; restore(); }
+    }
+    paintButton();
+    // Sections that write their own text in either language
+    try { if (document.getElementById('today-movers-g')) window.stockTracker.renderTodayPerformanceBarChart(); } catch (e) {}
+    try { if (window.refreshDailyReviewLang) window.refreshDailyReviewLang(); } catch (e) {}
+  };
+  window.toggleAppLang = () => window.setAppLang(vi ? 'en' : 'vi');
+  if (window.APP_LANG === 'vi') window.setAppLang('vi'); else paintButton();
+})();
+</script>
 </body>
 <script>
 (function() {
