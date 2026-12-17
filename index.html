@@ -638,6 +638,7 @@ window.itemsByAccount = function (items, opts) {
         }
 
         /* --- Privacy Mode --- */
+        body.privacy-mode #today-movers-g .tmg-row:not(.tmg-more) { pointer-events: none; } /* no hover text with amounts */
         body.privacy-mode .stock-price,
         body.privacy-mode .stock-change,
         body.privacy-mode .info-value,
@@ -645,6 +646,11 @@ window.itemsByAccount = function (items, opts) {
         body.privacy-mode .total-pl,
         body.privacy-mode .chart-big-value,
         body.privacy-mode .today-stat-value,
+        body.privacy-mode #today-movers-g .tmg-col-head span:last-child,
+        body.privacy-mode #today-movers-g .tmg-main,
+        body.privacy-mode #today-movers-g .tmg-sub,
+        body.privacy-mode #today-movers-g .tmg-more-sum,
+        body.privacy-mode #today-movers-g .tmg-tip,
         body.privacy-mode .summary-item-value,
         body.privacy-mode #combined-total-value,
         body.privacy-mode #stocks-total-value,
@@ -11754,6 +11760,8 @@ getOldestTransactionDate(item) {
                     text: dark ? '#f1f1f1' : '#1f2937',
                     muted: dark ? '#8b93b0' : '#6b7280',
                     other: dark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.10)',
+                    otherUp: dark ? '#23483d' : '#d1fae5',
+                    otherDown: dark ? '#553038' : '#fee2e2',
                     rowHover: dark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.03)'
                 };
                 // Shade ramps: darkest = biggest mover
@@ -11773,13 +11781,18 @@ getOldestTransactionDate(item) {
                 // Bar segments sized by $ contribution; everything outside the top list goes into "Others"
                 const otherG = totalGains - topG.reduce((t, m) => t + m.change, 0);
                 const otherL = -totalLosses - topL.reduce((t, m) => t - m.change, 0);
-                const seg = (flex, color, title) => flex > 0
-                    ? `<div title="${esc(title)}" style="flex:${flex};min-width:3px;background:${color};"></div>` : '';
+                const restG = gainers.filter(m => !topG.includes(m));
+                const restL = losers.filter(m => !topL.includes(m));
+                const share = (v, total, word) => `${Math.round(Math.abs(v / total) * 100)}% of total ${word}`;
+                const tipG = (name, v, pct) => `${name}: ${fmtMoney(v)}${pct}, ${share(v, totalGains, 'gains')}`;
+                const tipL = (name, v, pct) => `${name}: ${fmtMoney(v)}${pct}, ${share(v, totalLosses, 'losses')}`;
+                const seg = (flex, color, tip) => flex > 0
+                    ? `<div class="tmg-seg" role="img" tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip)}" style="flex:${flex};min-width:3px;background:${color};"></div>` : '';
                 const barHtml =
-                    topG.map((m, i) => seg(m.change, gCols[i], `${m.symbol}  ${fmtMoney(m.change)}  ${fmtPct(m.percent)}`)).join('') +
-                    seg(otherG, C.other, `Others (up)  ${fmtMoney(otherG)}`) +
-                    seg(otherL, C.other, `Others (down)  ${fmtMoney(-otherL)}`) +
-                    topL.map((m, i) => seg(-m.change, lCols[i], `${m.symbol}  ${fmtMoney(m.change)}  ${fmtPct(m.percent)}`)).join('');
+                    topG.map((m, i) => seg(m.change, gCols[i], tipG(m.symbol, m.change, ` (${fmtPct(m.percent)})`))).join('') +
+                    (restG.length ? seg(otherG, C.otherUp, tipG(`Others (${restG.length} ${restG.length === 1 ? 'stock' : 'stocks'})`, otherG, '')) : '') +
+                    (restL.length ? seg(otherL, C.otherDown, tipL(`Others (${restL.length} ${restL.length === 1 ? 'stock' : 'stocks'})`, -otherL, '')) : '') +
+                    topL.map((m, i) => seg(-m.change, lCols[i], tipL(m.symbol, m.change, ` (${fmtPct(m.percent)})`))).join('');
 
                 const row = (m, color) => {
                     const main = currentSort === 'percent' ? fmtPct(m.percent) : fmtMoney(m.change);
@@ -11791,16 +11804,29 @@ getOldestTransactionDate(item) {
                         <span class="tmg-sub">${sub}</span>
                     </div>`;
                 };
-                const col = (title, total, color, list, cols) => `
+                // "Others": click to list every remaining symbol; stays open across price refreshes
+                const openRest = this._tmgOpen || (this._tmgOpen = { up: false, down: false });
+                const restRow = (side, rest, sum, textColor, dotColor) => rest.length ? `
+                        <button type="button" class="tmg-row tmg-more" data-side="${side}" aria-expanded="${openRest[side]}">
+                            <span class="tmg-dot" style="background:${dotColor}"></span>
+                            <span class="tmg-more-name">Others (${rest.length})</span>
+                            <span class="tmg-more-sum" style="color:${textColor}">${fmtMoney(sum)}</span>
+                            <span class="tmg-arrow">${openRest[side] ? '▴' : '▾'}</span>
+                        </button>
+                        <div class="tmg-rest"${openRest[side] ? '' : ' hidden'}>${rest.map(m => row(m, dotColor)).join('')}</div>` : '';
+                const col = (title, total, color, list, cols, restHtml) => `
                     <div class="tmg-col">
                         <div class="tmg-col-head"><span style="color:${color}">${title}</span><span style="color:${color}">${total}</span></div>
                         ${list.length ? list.map((m, i) => row(m, cols[i])).join('') : `<div class="tmg-empty">—</div>`}
+                        ${restHtml}
                     </div>`;
+
+                const oldRest = host.querySelectorAll('.tmg-rest');
+                const restScroll = Array.from(oldRest, el => [el.previousElementSibling.dataset.side, el.scrollTop]);
 
                 host.innerHTML = `
                     <style>
-                        #today-movers-g{padding:4px 8px 8px;color:${C.text};font-size:13px}
-                        #today-movers-g .tmg-top{display:flex;justify-content:space-between;font-weight:600;margin-bottom:8px}
+                        #today-movers-g{position:relative;padding:4px 8px 8px;color:${C.text};font-size:13px}
                         #today-movers-g .tmg-bar{display:flex;height:22px;border-radius:7px;overflow:hidden;gap:2px}
                         #today-movers-g .tmg-bar div{transition:flex .45s ease}
                         #today-movers-g .tmg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 32px;margin-top:16px}
@@ -11811,17 +11837,58 @@ getOldestTransactionDate(item) {
                         #today-movers-g .tmg-sym{font-weight:600;width:60px}
                         #today-movers-g .tmg-main{flex:1;font-weight:600;font-variant-numeric:tabular-nums}
                         #today-movers-g .tmg-sub{color:${C.muted};font-size:12px;font-variant-numeric:tabular-nums}
+                        #today-movers-g .tmg-seg:hover,#today-movers-g .tmg-seg:focus{outline:2px solid ${C.text};outline-offset:-2px}
+                        #today-movers-g .tmg-more{width:100%;margin:6px 0 0;border:0;background:${C.rowHover};color:inherit;font:inherit;text-align:left;cursor:pointer;box-shadow:none}
+                        #today-movers-g .tmg-more:hover{background:${C.other}}
+                        #today-movers-g .tmg-more-name{font-weight:600}
+                        #today-movers-g .tmg-more-sum{flex:1;font-weight:600;font-variant-numeric:tabular-nums}
+                        #today-movers-g .tmg-arrow{color:${C.muted}}
+                        #today-movers-g .tmg-rest{max-height:300px;overflow-y:auto}
+                        #today-movers-g .tmg-rest[hidden],#today-movers-g .tmg-tip[hidden]{display:none}
+                        #today-movers-g .tmg-tip{position:absolute;z-index:20;padding:6px 10px;border-radius:8px;background:#0f172a;color:#fff;border:1px solid rgba(255,255,255,.15);white-space:nowrap;pointer-events:none}
                         #today-movers-g .tmg-empty{color:${C.muted};padding:6px}
                     </style>
-                    <div class="tmg-top">
-                        <span style="color:${C.up}">Tăng ${fmtMoney(totalGains)}</span>
-                        <span style="color:${C.down}">Giảm ${fmtMoney(totalLosses)}</span>
-                    </div>
                     <div class="tmg-bar">${barHtml}</div>
                     <div class="tmg-grid">
-                        ${col('Tăng mạnh nhất', fmtMoney(topG.reduce((t, m) => t + m.change, 0)), C.up, topG, gCols)}
-                        ${col('Giảm mạnh nhất', fmtMoney(topL.reduce((t, m) => t + m.change, 0)), C.down, topL, lCols)}
-                    </div>`;
+                        ${col('Top gainers', fmtMoney(totalGains), C.up, topG, gCols, restRow('up', restG, otherG, C.up, C.otherUp))}
+                        ${col('Top losers', fmtMoney(totalLosses), C.down, topL, lCols, restRow('down', restL, -otherL, C.down, C.otherDown))}
+                    </div>
+                    <div class="tmg-tip" role="tooltip" hidden></div>`;
+                restScroll.forEach(([side, top]) => {
+                    const btn = host.querySelector(`.tmg-more[data-side="${side}"]`);
+                    if (btn) btn.nextElementSibling.scrollTop = top;
+                });
+
+                // Host outlives each re-render, so bind once and delegate
+                if (!host.dataset.bound) {
+                    host.dataset.bound = '1';
+                    const hideTip = () => { const t = host.querySelector('.tmg-tip'); if (t) t.hidden = true; };
+                    const showTip = (e) => {
+                        const s = e.target.closest('.tmg-seg');
+                        if (!s) return hideTip();
+                        const t = host.querySelector('.tmg-tip');
+                        t.textContent = s.dataset.tip;
+                        t.hidden = false;
+                        const h = host.getBoundingClientRect(), b = s.getBoundingClientRect();
+                        const x = b.left - h.left + b.width / 2 - t.offsetWidth / 2;
+                        t.style.left = Math.max(0, Math.min(x, h.width - t.offsetWidth)) + 'px';
+                        t.style.top = (b.top - h.top - t.offsetHeight - 6) + 'px';
+                    };
+                    host.addEventListener('mouseover', showTip);
+                    host.addEventListener('mouseleave', hideTip);
+                    host.addEventListener('focusin', showTip);
+                    host.addEventListener('focusout', hideTip);
+                    host.addEventListener('click', (e) => {
+                        showTip(e);
+                        const btn = e.target.closest('.tmg-more');
+                        if (!btn) return;
+                        const open = btn.getAttribute('aria-expanded') !== 'true';
+                        this._tmgOpen[btn.dataset.side] = open;
+                        btn.setAttribute('aria-expanded', String(open));
+                        btn.querySelector('.tmg-arrow').textContent = open ? '▴' : '▾';
+                        btn.nextElementSibling.hidden = !open;
+                    });
+                }
             }
 
 
