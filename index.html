@@ -22636,6 +22636,7 @@ document.addEventListener('click', function(e) {
   // Like the PIN, this guards the screen and does not encrypt stored data.
   var BIO_KEY      = 'al_bio_cred_stocks';
   var BIO_USER_KEY = 'al_bio_user_stocks';
+  var SESSION_OK_KEY = 'al_session_ok_stocks'; // unlocked in this tab/app session
   var bioAbort     = null;
 
   function bioName() {
@@ -22746,7 +22747,9 @@ document.addEventListener('click', function(e) {
     }
   };
 
-  function lock() {
+  // Biometric unlock is ready on this device (needs a PIN as the backup)
+  function bioOn() { return !!(localStorage.getItem(BIO_KEY) && getPin()); }
+  function lock(prompt) {
     if (locked || !isEnabled()) return;
     locked  = true; entry = '';
     localStorage.setItem(LOCKED_KEY, '1');
@@ -22762,11 +22765,14 @@ document.addEventListener('click', function(e) {
     updateDots();
     var o = document.getElementById('alOverlay');
     if (o) o.style.display = 'flex';
+    // On open / return, show the Face ID / fingerprint prompt right away
+    if (prompt === true && bioOn()) setTimeout(window.alBioUnlock, 300);
   }
   function unlock() {
     cancelBio();
     locked = false; setting = false; entry = ''; resetCode = null;
     localStorage.removeItem(LOCKED_KEY);
+    try { sessionStorage.setItem(SESSION_OK_KEY, '1'); } catch (e) {}
     saveActivity(true);
     showKeypad(true);
     updateDots();
@@ -22922,7 +22928,7 @@ document.addEventListener('click', function(e) {
     else if (key === 'Enter')      { /* auto-submits at 4 digits */ }
   });
 
-  window.alLockNow = lock;
+  window.alLockNow = function() { lock(); };
   window._alReset  = function() { saveActivity(true); resetTimer(); };
   ['mousedown','mousemove','keydown','touchstart','scroll','click'].forEach(function(ev) {
     document.addEventListener(ev, onActivity, {passive:true});
@@ -22954,8 +22960,20 @@ document.addEventListener('click', function(e) {
 
   // On open or reload: stay locked if the app was locked, or if it was left
   // longer than the timeout. Otherwise opening the app counts as activity.
-  if (isEnabled() && (localStorage.getItem(LOCKED_KEY) || idleMs() > getTimeoutMs())) lock();
-  else saveActivity(true);
+  // With biometric unlock on, every fresh open of the app (new tab, app relaunch)
+  // is locked too, like a banking app.
+  var sessionOk = false;
+  try { sessionOk = sessionStorage.getItem(SESSION_OK_KEY) === '1'; } catch (e) {}
+  if (isEnabled() && (localStorage.getItem(LOCKED_KEY) || idleMs() > getTimeoutMs() || (bioOn() && !sessionOk))) lock(true);
+  else { saveActivity(true); try { sessionStorage.setItem(SESSION_OK_KEY, '1'); } catch (e) {} }
+
+  // Coming back from another app / tab: lock immediately (before any touch)
+  // if the app was away longer than the timeout. Phones pause timers in the background.
+  document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState !== 'visible') return;
+    if (locked) { if (bioOn()) setTimeout(window.alBioUnlock, 300); return; }
+    if (isEnabled() && idleMs() > getTimeoutMs() + 1000) lock(true);
+  });
 })();
 </script>
 
