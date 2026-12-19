@@ -4069,9 +4069,8 @@ document.addEventListener("DOMContentLoaded", function(){
 .k-range-change .k-rc-px, .k-range-change .k-rc-pos { color:var(--text-secondary); font-size:0.8rem; }
 body.privacy-mode .k-range-change .k-rc-money, body.privacy-mode .k-range-change .k-rc-pos { filter:blur(5px); user-select:none; }
 /* one-tap 🙈 next to Lock (same action as Tools › Privacy Mode) */
-#headerPrivacyBtn, #langToggleBtn { padding:6px 10px; border-radius:var(--radius-sm, 8px); border:1px solid var(--border-color); background:var(--bg-secondary); color:var(--text-primary); font-size:0.95rem; line-height:1; cursor:pointer; }
-#langToggleBtn { white-space:nowrap; font-size:0.85rem; font-weight:600; }
-#headerPrivacyBtn:hover, #langToggleBtn:hover { border-color:var(--accent-primary, #7c3aed); }
+#headerPrivacyBtn { padding:6px 10px; border-radius:var(--radius-sm, 8px); border:1px solid var(--border-color); background:var(--bg-secondary); color:var(--text-primary); font-size:0.95rem; line-height:1; cursor:pointer; }
+#headerPrivacyBtn:hover { border-color:var(--accent-primary, #7c3aed); }
 /* 🙈 privacy mode also covers: Today $ in the pinned top bar, Coast FIRE text ($ target / have / need),
    cash breakdown, and the "vs 401k app: ±$…" check */
 body.privacy-mode #chart-summary-panel #summary-daily .pill-value,
@@ -4350,7 +4349,6 @@ html body .add-btn.transaction-btn.sell-btn.sell-btn {
 <div class="header-controls">
 <div id="user-info" style="display: none;">
 <span id="user-name"></span>
-<button id="langToggleBtn" type="button" data-no-i18n onclick="window.toggleAppLang && window.toggleAppLang()">🌐 Tiếng Việt</button>
 <button id="headerPrivacyBtn" type="button" onclick="window.stockTracker && window.stockTracker.togglePrivacyMode()" title="Hide / show all numbers" aria-label="Hide or show numbers">👁️</button>
 <button id="headerLockBtn" onclick="alLockNow()" title="Lock app" aria-label="Lock app">🔒 Lock</button>
 <button id="sign-out-btn">Sign Out</button>
@@ -4801,6 +4799,7 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
       <button class="add-btn" id="expandCollapseAllBtn" onclick="window.toggleExpandCollapseAll()">↕ Collapse All</button>
       <button class="add-btn" id="togglePrivacyBtn">👁️ Privacy Mode</button>
       <button class="add-btn" id="toggleDarkModeBtn">🌙 Toggle Theme</button>
+      <button class="add-btn" id="langToggleBtn" type="button" data-no-i18n onclick="window.toggleAppLang && window.toggleAppLang()">🌐 Tiếng Việt</button>
       <button class="add-btn" onclick="window.openBrokerFiles()" title="Pick all broker downloads; the app sorts them">📂 Broker files</button>
       <button class="add-btn" onclick="window.exportYahooPortfolio()" title="Download a CSV to import into Yahoo Finance">📤 Yahoo Finance file</button>
       <button class="add-btn" data-st-panel="compact" id="stCompactBtn" onclick="window.toggleCompact && window.toggleCompact()" title="Tighter card spacing, hides card charts">⊞ Compact: Off</button>
