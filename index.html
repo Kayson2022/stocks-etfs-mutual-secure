@@ -352,6 +352,18 @@ window.yahooPrevClose = function (meta, json) {
   } catch (_) {}
   return (meta && meta.chartPreviousClose != null) ? Number(meta.chartPreviousClose) : null;
 };
+/* 2026-12-22: about 6 AM ET Yahoo starts a new day for funds and reports a change of 0, while stocks still show
+   the last session until 9:30. Keep each fund's own last-session change until the market opens. */
+window.keepFundChange = function (it) {
+  if (!it || !window.isMutualFundItem(it) || !it.navSession || !(Number(it.price) > 0)) return;
+  const ch = Number(it.change) || 0;
+  if (Math.abs(ch) >= 0.0001) { it.navChg = ch; it.navChgSession = it.navSession; return; }
+  if (it.navSession !== window.currentSessionKey() || window.fundNavIsStale(it)) return;
+  let keep = it.navChgSession === it.navSession ? Number(it.navChg) : null;
+  if (keep == null && window.FundDist && window.FundDist.prevClose) { const p = window.FundDist.prevClose(it.symbol, it.navSession); if (p > 0) keep = Number(it.price) - p; }
+  if (keep == null || !isFinite(keep) || Math.abs(keep) < 0.0001) return;
+  it.change = keep; it.previousClose = Number(it.price) - keep; it.changePercent = keep / it.previousClose * 100;
+};
 window.todayChangeOf = function (it) {
   return window.fundNavIsStale(it) ? 0 : (Number(it && it.change) || 0);
 };
@@ -9337,6 +9349,7 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                         const prevMovePct = this.moveOf(item).pct;   // what the card showed before
                         Object.assign(item, stripProtoKeys(result.data));
                         if (typeof window.recordFundNav === 'function') window.recordFundNav(item);   // remember NAV → is it today's?
+                        window.keepFundChange(item);
                         const newChangePercent = Number(item.changePercent) || 0;
 
                         // ── Record daily price snapshot for Correlation Matrix ──
@@ -27346,6 +27359,8 @@ body.privacy-mode #kNW svg text.m, body.privacy-mode #kNW table.m td + td, body.
     };
   }
   window.FundDist = {
+    // close of the last day before a session (daily prices already loaded for the distribution check)
+    prevClose: (sym, sess) => { const a = ((yh[String(sym).toUpperCase()] || {}).days || []).filter(x => x.d < sess); return a.length ? a[a.length - 1].c : null; },
     list: distList, extra, pending, holdersOf, open: openDist, add: openAddDist, refresh: refreshDist,
     // Scale prices before a distribution that Yahoo has not adjusted for yet, so the line shows total return.
     // pts = [{ts, close}] oldest first; yahooEvents = [{ex}] already inside Yahoo's adjusted close.
