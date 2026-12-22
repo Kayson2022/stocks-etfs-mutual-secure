@@ -5155,6 +5155,12 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
   </div>
 </div>
 
+<style>
+.kp-ss { border:1px solid var(--border-color); border-radius:10px; padding:12px; margin:12px 0; min-width:0; } .kp-ss legend { font-weight:700; font-size:0.85rem; padding:0 6px; }
+.kp-ss .kp-form { margin:10px 0; } .kp-seg { display:flex; flex-wrap:wrap; gap:8px; }
+.kp-seg label { display:inline-flex; align-items:center; gap:8px; min-height:40px; padding:6px 12px; border:1px solid var(--border-color); border-radius:8px; cursor:pointer; font-size:0.85rem; font-weight:600; }
+.kp-seg label:has(input:checked) { border-color:var(--accent-primary); background:color-mix(in srgb, var(--accent-primary) 12%, transparent); }
+</style>
 <div class="tab-content" id="target62-tab">
   <div style="background:var(--bg-secondary);border:1px solid var(--border-color);border-radius:var(--radius-md);padding:16px;">
     <div style="font-size:1.05rem;font-weight:800;color:var(--text-primary);margin-bottom:4px;">🎯 TARGET 62 SIMULATOR — SECURE 2.0 Retirement Roadmap</div>
@@ -5201,7 +5207,7 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
           style="width:100%;padding:9px;background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-family:monospace;font-size:14px;box-sizing:border-box;">
       </div>
       <div>
-        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:5px;">MONTHLY BROKERAGE CONTRIB ($)</div>
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:5px;">MONTHLY BROKERAGE + ROTH CONTRIB ($)</div>
         <input id="t62ContribBrok" type="text" inputmode="numeric" value="2,500"
           oninput="t62FmtInput(this)"
           style="width:100%;padding:9px;background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-family:monospace;font-size:14px;box-sizing:border-box;">
@@ -27759,6 +27765,21 @@ body.privacy-mode #kNW svg text.m, body.privacy-mode #kNW table.m td + td, body.
 
   /* ═══ My Profile ═══ (goal, years and growth stay in the Coast FIRE settings, so there is one copy) */
   const age = () => P.birthYear ? new Date().getFullYear() - P.birthYear : null;
+  /* Social Security: worked out from pay, or typed from the SSA statement. Amounts are $/month in today's dollars. */
+  const SSA = { 2026: { b1: 1286, b2: 7749, base: 184500, max: 4152 }, 2027: { b1: 1340, b2: 8077, base: 192300, max: 4188 } };   // ssa.gov, one row per year
+  function ssPIA(p) {
+    const fac = window.__ssFactor; if (!fac) return null;
+    if (p.ssMode === 'manual') { const a = [67, 62, 70].find(x => p['ss' + x] > 0); return a ? p['ss' + a] / fac(a, p.birthYear) : null; }
+    const pay = p.ssPay || p.salary; if (!(pay > 0) || !p.birthYear) return null;
+    const Y = SSA[Math.min(2027, Math.max(2026, new Date().getFullYear()))], m = Math.min(pay, Y.base) * Math.min(35, p.ssYears || 35) / 35 / 12;
+    return Math.min(Y.max, 0.9 * Math.min(m, Y.b1) + 0.32 * Math.max(0, Math.min(m, Y.b2) - Y.b1) + 0.15 * Math.max(0, m - Y.b2));
+  }
+  function ssAt(p, a) { if (p.ssMode === 'manual' && p['ss' + a] > 0) return p['ss' + a]; const x = ssPIA(p); return x == null ? null : x * window.__ssFactor(a, p.birthYear); }
+  let ssLast = '24,000';
+  function ssToPlanner(force) {
+    const el = $('tpSS'), ag = $('tpSSAge'); if (!el || !ag) return; const v = ssAt(P, parseFloat(ag.value) || 62);
+    if (v != null && (force || el.value === ssLast || el.value === '')) el.value = ssLast = Math.round(v * 12).toLocaleString('en-US');
+  }
   function applyProfile() {
     const c = (T() && T().config) || {}, com = n => Math.round(n).toLocaleString('en-US');
     const put = (id, v) => { const el = $(id); if (el && v != null && v !== '' && !(typeof v === 'number' && isNaN(v))) el.value = v; };
@@ -27770,38 +27791,57 @@ body.privacy-mode #kNW svg text.m, body.privacy-mode #kNW table.m td + td, body.
     ['t62Inflation', 'tpInfl'].forEach(i => put(i, P.inflation));
     if (P.salary) put('optSalary', com(P.salary));
     if (P.contrib401k != null) { put('t62Contrib401k', com(P.contrib401k)); put('optCurrentContrib', com(P.contrib401k)); }
-    if (P.monthlyBrk != null) put('t62ContribBrok', com(P.monthlyBrk));
-    if (P.ssMonthly != null) { put('t62SS', com(P.ssMonthly)); put('tpSS', com(P.ssMonthly * 12)); }
+    if (P.monthlyBrk != null || P.monthlyRoth != null) put('t62ContribBrok', com((P.monthlyBrk || 0) + (P.monthlyRoth || 0)));
+    const pia = ssPIA(P); if (pia != null) put('t62SS', com(pia));
+    if (P.ssClaim) put('tpSSAge', P.ssClaim); ssToPlanner(true);
     if (P.spend) put('tpSpend', com(P.spend));
     put('tpBirthYr', P.birthYear); put('tpStatus', P.filing); put('tpState', P.state);
+    if (window.__tpFill) window.__tpFill();
   }
   function openProfile() {
     const c = (T() && T().config) || {}, val = v => v == null ? '' : esc(v);
     const F = [['birthYear', L('Birth year', 'Năm sinh'), P.birthYear], ['retireAge', L('Retirement age', 'Tuổi nghỉ hưu'), P.retireAge || (age() && c.yearsToRetirement ? age() + +c.yearsToRetirement : '')],
       ['goal', L('Retirement goal ($)', 'Mục tiêu hưu trí ($)'), c.retirementGoal || ''], ['growth', L('Expected growth (%/yr)', 'Tăng trưởng dự kiến (%/năm)'), c.coastGrowthRate], ['inflation', L('Inflation (%/yr)', 'Lạm phát (%/năm)'), P.inflation],
       ['salary', L('Salary ($/yr)', 'Lương ($/năm)'), P.salary], ['contrib401k', L('401(k) contribution ($/yr)', 'Đóng 401(k) ($/năm)'), P.contrib401k], ['monthlyBrk', L('Brokerage contribution ($/mo)', 'Đóng brokerage ($/tháng)'), P.monthlyBrk],
-      ['ssMonthly', L('Social Security ($/mo)', 'Social Security ($/tháng)'), P.ssMonthly], ['spend', L('Retirement spending ($/yr)', 'Chi tiêu khi hưu ($/năm)'), P.spend]];
-    const MONEY = ['goal', 'salary', 'contrib401k', 'monthlyBrk', 'ssMonthly', 'spend'], commas = t => { const [a, ...b] = String(t).replace(/[$,\s]/g, '').split('.'); return a.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (b.length ? '.' + b.join('') : ''); };
+      ['monthlyRoth', L('Roth IRA contribution ($/mo)', 'Đóng Roth IRA ($/tháng)'), P.monthlyRoth], ['spend', L('Retirement spending ($/yr)', 'Chi tiêu khi hưu ($/năm)'), P.spend]];
+    const MONEY = ['goal', 'salary', 'contrib401k', 'monthlyBrk', 'monthlyRoth', 'spend'], commas = t => { const [a, ...b] = String(t).replace(/[$,\s]/g, '').split('.'); return a.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (b.length ? '.' + b.join('') : ''); };
     const sel = (id, lab, opts, cur) => `<label>${lab}<select class="kp-in" id="kpf_${id}">${opts.map(([v, n]) => `<option value="${v}"${v === (cur || '') ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`;
     const d = dialog(`<div class="kg-head"><div class="kg-title">${L('My Profile', 'Hồ sơ của tôi')}</div><button class="kg-btn" data-close>${L('Close', 'Đóng')}</button></div>
       <p class="kg-sub" style="margin:8px 0;">${L('Enter these once. Coast FIRE, Target 62, the 401k Optimizer and the Tax Planner all use them. Leave a box empty to keep that tool’s own default.', 'Chỉ cần nhập một lần. Coast FIRE, Target 62, 401k Optimizer và Tax Planner đều dùng chung. Ô để trống thì công cụ giữ số mặc định của nó.')}</p>
       <form id="kpfForm"><div class="kp-form">${F.map(([k, lab, v]) => `<label>${lab}<input class="kp-in" id="kpf_${k}" inputmode="decimal" autocomplete="off" value="${MONEY.includes(k) ? commas(val(v)) : val(v)}"></label>`).join('')}
       ${sel('filing', L('Filing status', 'Tình trạng khai thuế'), [['', '—'], ['mfj', 'Married filing jointly'], ['single', 'Single'], ['hoh', 'Head of household']], P.filing)}
       ${sel('state', L('State', 'Tiểu bang'), [['', '—'], ['none', L('No state tax', 'Không thuế bang')], ['CA', 'California'], ['TX', 'Texas'], ['FL', 'Florida'], ['NV', 'Nevada'], ['WA', 'Washington']], P.state)}</div>
+      <fieldset class="kp-ss"><legend>Social Security</legend>
+        <div class="kp-seg"><label><input type="radio" name="kpfSS" value="auto"${P.ssMode === 'manual' ? '' : ' checked'}><span>${L('Estimate it for me', 'Tự tính giúp tôi')}</span></label><label><input type="radio" name="kpfSS" value="manual"${P.ssMode === 'manual' ? ' checked' : ''}><span>${L('Use my SSA numbers', 'Dùng số từ SSA')}</span></label></div>
+        <div class="kp-form" id="kpfAuto"><label>${L('Years worked by retirement', 'Số năm đi làm đến lúc hưu')}<input class="kp-in" id="kpf_ssYears" inputmode="decimal" autocomplete="off" placeholder="35" value="${val(P.ssYears)}"></label><label>${L('Average yearly pay ($)', 'Lương trung bình mỗi năm ($)')}<input class="kp-in" id="kpf_ssPay" inputmode="decimal" autocomplete="off" placeholder="${L('Same as salary', 'Bằng lương hiện tại')}" value="${commas(val(P.ssPay))}"></label></div>
+        <div class="kp-form" id="kpfMan">${[62, 67, 70].map(a => `<label>${L('At age ' + a + ' ($/mo)', 'Nhận lúc ' + a + ' tuổi ($/tháng)')}<input class="kp-in" id="kpf_ss${a}" inputmode="decimal" autocomplete="off" value="${commas(val(P['ss' + a]))}"></label>`).join('')}</div>
+        <div class="kp-form"><label>${L('Start taking it at age', 'Bắt đầu nhận lúc mấy tuổi')}<select class="kp-in" id="kpf_ssClaim">${[62, 63, 64, 65, 66, 67, 68, 69, 70].map(a => `<option value="${a}"${a === (P.ssClaim || 62) ? ' selected' : ''}>${a}</option>`).join('')}</select></label></div>
+        <p class="kg-sub" id="kpfSSOut" role="status"></p></fieldset>
       <p class="kg-sub" id="kpfErr" role="alert"></p><button class="kg-btn main" type="submit">${L('Save profile', 'Lưu hồ sơ')}</button></form>`);
-    MONEY.forEach(k => { const i = d.q('#kpf_' + k); i.addEventListener('input', () => {      // thousands separators while typing, cursor stays put
+    const SK = ['ssYears', 'ssPay', 'ss62', 'ss67', 'ss70'], numOf = k => { const v = d.q('#kpf_' + k).value.replace(/[$,%\s]/g, ''); return v === '' ? null : Number(v); };
+    const ssForm = () => { const o = { ssMode: d.q('input[name="kpfSS"]:checked').value, ssClaim: +d.q('#kpf_ssClaim').value, birthYear: numOf('birthYear'), salary: numOf('salary') }; SK.forEach(k => { o[k] = numOf(k); }); return o; };
+    const ssShow = () => {
+      const o = ssForm(), man = o.ssMode === 'manual', out = d.q('#kpfSSOut'); d.q('#kpfAuto').style.display = man ? 'none' : ''; d.q('#kpfMan').style.display = man ? '' : 'none';
+      const v = a => ssAt(o, a), f = n => '$' + Math.round(n).toLocaleString('en-US');
+      if (v(67) == null || isNaN(v(67))) { out.textContent = man ? L('Type at least one amount from your SSA statement. The others are worked out from it.', 'Nhập ít nhất một số từ bảng SSA. Các số còn lại sẽ tự tính.') : L('Enter your birth year and salary to get an estimate.', 'Nhập năm sinh và lương để có số ước tính.'); return; }
+      const c = o.ssClaim; out.innerHTML = `${L('At 62', '62 tuổi')}: <b>${f(v(62))}</b> · ${L('67', '67 tuổi')}: <b>${f(v(67))}</b> · ${L('70', '70 tuổi')}: <b>${f(v(70))}</b> ${L('a month', 'mỗi tháng')}.<br>${L(`Used in the tools: <b>${f(v(c))}/mo from age ${c}</b>.`, `Các công cụ dùng: <b>${f(v(c))}/tháng từ ${c} tuổi</b>.`)}${man ? '' : '<br>' + L('A rough estimate. It is too high if you earned less in the past or worked fewer than 35 years. Your SSA statement is more accurate.', 'Chỉ là ước tính. Số này sẽ cao hơn thật nếu trước đây lương thấp hơn hoặc đi làm dưới 35 năm. Bảng từ SSA chính xác hơn.')}`;
+    };
+    d.q('#kpfForm').addEventListener('input', ssShow); d.q('#kpfForm').addEventListener('change', ssShow);
+    MONEY.concat('ssPay', 'ss62', 'ss67', 'ss70').forEach(k => { const i = d.q('#kpf_' + k); i.addEventListener('input', () => {      // thousands separators while typing, cursor stays put
       const right = i.value.length - i.selectionStart, t = commas(i.value); if (t === i.value) return;
       i.value = t; const at = Math.max(0, t.length - right); i.setSelectionRange(at, at);
     }); });
-    d.q('#kpf_birthYear').focus();
+    ssShow(); d.q('#kpf_birthYear').focus();
     d.q('#kpfForm').onsubmit = async e => {
       e.preventDefault();
       const n = {}; F.forEach(([k]) => { const s = d.q('#kpf_' + k).value.replace(/[$,%\s]/g, ''); n[k] = s === '' ? null : Number(s); });
       const y = new Date().getFullYear(), bad = m => { d.q('#kpfErr').textContent = m; };
+      const ss = ssForm(); SK.forEach(k => { n[k] = ss[k]; });
       if (Object.values(n).some(v => v != null && (isNaN(v) || v < 0))) return bad(L('Use numbers only.', 'Chỉ nhập số.'));
       if (n.birthYear != null && (n.birthYear < 1920 || n.birthYear > y - 16)) return bad(L('Check the birth year (4 digits).', 'Kiểm tra năm sinh (4 chữ số).'));
       if (n.birthYear != null && n.retireAge != null && n.retireAge <= y - n.birthYear) return bad(L('Retirement age must be above your current age.', 'Tuổi nghỉ hưu phải lớn hơn tuổi hiện tại.'));
-      ['birthYear', 'retireAge', 'inflation', 'salary', 'contrib401k', 'monthlyBrk', 'ssMonthly', 'spend'].forEach(k => { P[k] = n[k]; });
+      ['birthYear', 'retireAge', 'inflation', 'salary', 'contrib401k', 'monthlyBrk', 'monthlyRoth', 'spend', ...SK].forEach(k => { P[k] = n[k]; });
+      P.ssMode = ss.ssMode; P.ssClaim = ss.ssClaim;
       P.filing = d.q('#kpf_filing').value || null; P.state = d.q('#kpf_state').value || null;
       const cf = {}; if (n.goal > 0) cf.goal = n.goal; if (n.growth > 0) cf.rate = n.growth;
       if (n.birthYear && n.retireAge) cf.years = n.retireAge - (y - n.birthYear);
@@ -27918,7 +27958,7 @@ body.privacy-mode #kNW svg text.m, body.privacy-mode #kNW table.m td + td, body.
     t.renderPortfolioSummary = function () { const r = orig.apply(null, arguments); try { render(); } catch (e) { console.error('[Glance]', e); } return r; };
     const st = t.switchTab.bind(t);
     let done = false;
-    t.switchTab = function (x) { const r = st.apply(null, arguments); if (x === 'target62' && !done) { done = true; setTimeout(applyProfile, 700); } return r; };
+    t.switchTab = function (x) { const r = st.apply(null, arguments); if (x === 'target62' && !done) { done = true; setTimeout(applyProfile, 700); let n = 0; const iv = setInterval(() => { if ((window.__tpFill && window.__tpFill()) || ++n > 20) clearInterval(iv); }, 1500); } return r; };
     const lang = window.setAppLang;
     if (lang) window.setAppLang = function () { const r = lang.apply(null, arguments); whyAt = 0; lastHTML = ''; render(); renderPins(); refreshWhy(); if (window.refreshFundTabWidgets) window.refreshFundTabWidgets(); return r; };
     new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1 && Object.keys(why).length) paintWhy(n); }))).observe(document.body, { childList: true, subtree: true });
@@ -27940,7 +27980,7 @@ body.privacy-mode #kNW svg text.m, body.privacy-mode #kNW table.m td + td, body.
     setInterval(() => { if (!document.hidden && T().userId && !window._demoModeActive) loadPx('d'); }, 18e5);
     setInterval(() => { if (!document.hidden && T().userId) { refreshWhy(); refreshDist().then(render); refreshEst().then(recordNH); } }, 6e5);
   }
-  window.KGlance = { render, why: () => why }; window.KNet = { record: recordNH, data: () => NH, compare, dollars, load: loadPx, banner }; window.KTools = { open: openPalette }; window.KProfile = { open: openProfile, apply: applyProfile, setBackupEmail: async v => { P.backupEmail = String(v).trim(); await pushProfile(); return window.kBackupEmail(); } };
+  window.KGlance = { render, why: () => why }; window.KNet = { record: recordNH, data: () => NH, compare, dollars, load: loadPx, banner }; window.KTools = { open: openPalette }; window.KProfile = { open: openProfile, apply: applyProfile, get: () => P, ssToPlanner, setBackupEmail: async v => { P.backupEmail = String(v).trim(); await pushProfile(); return window.kBackupEmail(); } };
   if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
 })();
 </script>
@@ -31741,38 +31781,55 @@ window.calc401kOptimizerSecure = function() {
    - mount inside the Target 62 tab instead of floating at page end
    - supply account balances from this app's own holdings model */
 window.__taxPlannerMount = 'taxPlannerMount';
-window.__taxPlannerBalances = function() {
-  // Split holdings by account type. Property names verified against this app:
-  // tracker.stocks and tracker.mutualFunds (NOT .funds), and per-item value
-  // comes from calculateTransactionStats(...).currentValue.
+// Brokerage and Roth from this app, 401(k) from the linked 401k app, grown to the retirement age and shown in today's dollars
+window.__tpProject = function () {
   try {
-    const t = window.stockTracker;
+    const t = window.stockTracker, P = (window.KProfile && window.KProfile.get && window.KProfile.get()) || {}, link = window._k401Link;
     if (!t) return null;
-    const items = (t.stocks || []).concat(t.mutualFunds || []);
-    const acc = { k401: 0, roth: 0, brokerage: 0 };
-    let matched = 0;
-    items.forEach(function(it) {
-      const type = String(it.accountType || '').toLowerCase();
-      let val = 0;
-      try {
-        const st = t.calculateTransactionStats(it.transactions, it.price);
-        val = (st && st.currentValue) || 0;
-      } catch (e) { return; }
-      if (!val) return;
-      matched++;
-      if (type.indexOf('401') !== -1)       acc.k401      += val;
-      else if (type.indexOf('roth') !== -1) acc.roth      += val;
-      else                                  acc.brokerage += val;
+    const num = (id, d) => { const e = document.getElementById(id), v = e ? parseFloat(String(e.value).replace(/[,$%]/g, '')) : NaN; return isNaN(v) ? d : v; };
+    let brk = 0, cost = 0, roth = 0;
+    (t.stocks || []).concat(t.mutualFunds || []).forEach(it => {
+      const by = { roth: [], brk: [] };
+      (it.transactions || []).forEach(x => { by[/roth/i.test(x.accountType || x.platform || '') ? 'roth' : 'brk'].push(x); });
+      if (by.roth.length) roth += t.calculateTransactionStats(by.roth, it.price).currentValue || 0;
+      if (by.brk.length) { const s = t.calculateTransactionStats(by.brk, it.price); brk += s.currentValue || 0; cost += s.costOfRemainingShares || 0; }
     });
-    if (matched > 0) return acc;
-
-    // Nothing itemized — fall back to the rendered combined total as brokerage
-    // so the user at least gets a starting number instead of empty fields.
-    const el = document.getElementById('combined-total-value');
-    const total = el ? (parseFloat(String(el.textContent).replace(/[^0-9.-]/g,'')) || 0) : 0;
-    return total > 0 ? { k401: 0, roth: 0, brokerage: total } : null;
-  } catch (e) { return null; }
+    if (!(brk + roth > 0)) return null;
+    const k0 = link && link.value401k > 0 ? link.value401k : null;
+    const by = num('tpBirthYr', P.birthYear || 0), age = by ? new Date().getFullYear() - by : null, ra = num('tpRetireAge', 62);
+    const n = age ? Math.max(0, Math.round(ra - age)) : 0, g = num('tpReturn', 6) / 100, f = num('tpInfl', 2.5) / 100;
+    let k = k0 || 0;
+    for (let i = 0; i < n; i++) {
+      const up = Math.pow(1 + f, i), cB = 12 * (P.monthlyBrk || 0) * up, cR = 12 * (P.monthlyRoth || 0) * up;
+      k = k * (1 + g) + (k0 == null ? 0 : P.contrib401k || 0); roth = roth * (1 + g) + cR; brk = brk * (1 + g) + cB; cost += cB;
+    }
+    const d = Math.pow(1 + f, n);
+    return { k401: k / d, roth: roth / d, brokerage: brk / d, basisPct: brk > 0 ? Math.min(100, cost / brk * 100) : null, linked: k0 != null, years: n, retireAge: ra, knowsAge: !!age };
+  } catch (e) { console.warn('[Tax Planner] balances', e); return null; }
 };
+(function () {
+  const F = { tpBal401k: 'k401', tpBalRoth: 'roth', tpBalBrk: 'brokerage', tpBasisPct: 'basisPct' }, last = { tpBasisPct: '50' };
+  const vi = () => window.APP_LANG === 'vi';
+  // Writes only into boxes that are empty or still hold the last automatic number; force refills everything
+  window.__tpFill = function (force) {
+    const b = window.__tpProject(), note = document.getElementById('tpFillNote'); if (!b) return false;
+    Object.entries(F).forEach(([id, key]) => {
+      const e = document.getElementById(id); if (!e || b[key] == null || (key === 'k401' && !b.linked)) return;
+      if (!force && e.value !== '' && e.value !== last[id]) return;
+      e.value = last[id] = Math.round(b[key]).toLocaleString('en-US');
+    });
+    if (note) {
+      const grown = b.years ? (vi() ? `tính đến lúc ${b.retireAge} tuổi, theo giá trị tiền hôm nay` : `grown to age ${b.retireAge}, in today's dollars`) : (vi() ? 'số dư hôm nay' : "today's balances");
+      note.firstChild.textContent = (vi() ? `Số dư lấy từ tài khoản của bạn: ${grown}. Bạn có thể sửa bất cứ ô nào.` : `Balances come from your accounts: ${grown}. Change any box if needed.`) + (b.linked ? '' : (vi() ? ' Chưa đọc được 401(k): hãy kết nối app 401k hoặc tự điền.' : ' The 401(k) could not be read: connect the 401k app or type it in.')) + ' ';
+    }
+    return b.linked;
+  };
+  document.addEventListener('change', e => {
+    if (!e.target || !e.target.id) return;
+    if (/^tp(RetireAge|Return|Infl|BirthYr)$/.test(e.target.id)) window.__tpFill();
+    if (e.target.id === 'tpSSAge' && window.KProfile && window.KProfile.ssToPlanner) window.KProfile.ssToPlanner();
+  });
+})();
 </script>
 <!-- ===== TAX-OPTIMIZED RETIREMENT PLANNER (injected) ===== -->
 <script>
@@ -31817,14 +31874,16 @@ window.__taxPlannerBalances = function() {
   const bt=(inc,br)=>{if(inc<=0||!br)return 0;let t=0,lo=0;for(const[r,hi]of br){if(inc>lo){t+=(Math.min(inc,hi)-lo)*r;lo=hi;}else break;}return t;};
   function cg(ord,g,st){if(g<=0)return 0;const bands=TAX_CFG.LTCG[st];let t=0,stk=Math.max(0,ord),rem=g,blo=0;for(const[r,hi]of bands){if(rem<=0)break;if(hi<=stk){blo=hi;continue;}const c=Math.min(rem,hi-Math.max(stk,blo));if(c>0){t+=c*r;rem-=c;}blo=hi;stk=Math.max(stk,hi);}return t;}
   function ssTax(ss,other,st){if(ss<=0)return 0;const t=TAX_CFG.SST[st],p=other+.5*ss;if(p<=t.b)return 0;if(p<=t.u)return Math.min(.5*ss,.5*(p-t.b));const lo=.5*Math.min(t.u-t.b,ss);return Math.min(.85*ss,.85*(p-t.u)+lo);}
+  // Brackets and deductions rise with inflation by law (o.inf); the Social Security thresholds do not
   function annualTax(o){
+    const inf=o.inf||1;
     const st=TAX_CFG.STATES[o.stateCode]||TAX_CFG.STATES.none, status=o.status||'mfj';
     const tSS=ssTax(o.ssBenefit,o.pretaxWithdrawals+o.rothConversion+o.ltGains,status);
     let std=TAX_CFG.STD[status]+(o.age>=65?TAX_CFG.STD65[status]:0)+(status==='mfj'&&o.spouseAge>=65?TAX_CFG.STD65[status]:0);
-    const ordT=Math.max(0,o.pretaxWithdrawals+o.rothConversion+tSS-std);
-    const fed=bt(ordT,TAX_CFG.FED[status])+cg(ordT,o.ltGains,status);
+    const ordT=Math.max(0,o.pretaxWithdrawals+o.rothConversion+tSS-std*inf);
+    const fed=inf*(bt(ordT/inf,TAX_CFG.FED[status])+cg(ordT/inf,o.ltGains/inf,status));
     let stTax=0;
-    if(st.br){const sStd=st.std[status]||0,sInc=o.pretaxWithdrawals+o.rothConversion+(st.cg?o.ltGains:0),sT=Math.max(0,sInc-sStd);stTax=bt(sT,st.br[status]);if(st.mh&&sT>st.mh.t)stTax+=(sT-st.mh.t)*st.mh.r;}
+    if(st.br){const sStd=st.std[status]||0,sInc=o.pretaxWithdrawals+o.rothConversion+(st.cg?o.ltGains:0),sT=Math.max(0,sInc-sStd*inf);stTax=inf*bt(sT/inf,st.br[status]);if(st.mh&&sT>st.mh.t)stTax+=(sT-st.mh.t)*st.mh.r;}
     return{fed,state:stTax,total:fed+stTax,taxableSS:tSS};
   }
   // ── Social Security claim-age adjustment ────────────────────────────────
@@ -31879,14 +31938,16 @@ window.__taxPlannerBalances = function() {
     for(let age=inp.retireAge;age<=inp.endAge;age++){
       const yr=age-inp.retireAge, inf=Math.pow(1+(inp.inflRate??.025),yr);
       const spend=inp.annualSpend*inf, ss=age>=(inp.ssClaimAge??62)?inp.ssAnnual*inf:0;
-      b401*=(1+(inp.returnRate??.06));bRoth*=(1+(inp.returnRate??.06));bBrk+=bBrk*(inp.returnRate??.06);
+      const ret=(inp._seq&&yr<inp._seq.length)?inp._seq[yr]:(inp.returnRate??.06);
+      b401*=(1+ret);bRoth*=(1+ret);bBrk+=bBrk*ret;
+      let surplus=Math.max(0,ss-spend);
       let need=Math.max(0,spend-ss),from401=0,fromBrk=0,fromRoth=0,rmd=0,conv=0,gains=0;
-      if(age>=RMD&&b401>0){const d=TAX_CFG.RMD[age]||TAX_CFG.RMD[100];rmd=b401/d;b401-=rmd;from401+=rmd;need=Math.max(0,need-rmd);}
+      if(age>=RMD&&b401>0){const d=TAX_CFG.RMD[age]||TAX_CFG.RMD[100];rmd=b401/d;b401-=rmd;from401+=rmd;surplus+=Math.max(0,rmd-need);need=Math.max(0,need-rmd);}
       if(strat==='optimized'){
         const std=TAX_CFG.STD[st]+(age>=65?TAX_CFG.STD65[st]:0);
         const cap=inp.convBracketTop?TAX_CFG[inp.convBracketTop][st]:TAX_CFG.B12[st];
         const tSSe=ssTax(ss,from401,st), ordSoFar=from401+tSSe;
-        let room=Math.max(0,cap+std-ordSoFar);
+        let room=Math.max(0,(cap+std)*inf-ordSoFar);
         const avoid401 = penaltyAware && penaltyApplies(age);
         // SPENDING SOURCE
         //   '401k'      : 401k funds spending first (original behaviour)
@@ -31916,17 +31977,31 @@ window.__taxPlannerBalances = function() {
         if(need>0&&b401>0){const take=Math.min(need,b401);b401-=take;from401+=take;need-=take;}
         if(need>0&&bRoth>0){const take=Math.min(need,bRoth);bRoth-=take;fromRoth+=take;need-=take;}
       }
-      const tax=annualTax({pretaxWithdrawals:from401,rothConversion:conv,ssBenefit:ss,ltGains:gains,status:st,stateCode:inp.stateCode,age,spouseAge:age});
-      // RMDs cannot occur before 59.5, so every from401 dollar here is a
-      // voluntary distribution and penalised in full when the rule applies.
-      const penalty = penaltyApplies(age) ? from401*0.10 : 0;
+      // Pay the year's tax (and any penalty) out of the accounts: leftover RMD or Social Security first, then
+      // brokerage, then 401k, Roth last. Selling to pay tax is itself taxable, so repeat until it settles.
+      const pre={b401,bRoth,bBrk,brkBasis,from401,fromBrk,fromRoth,gains};
+      let tax,penalty=0,due=0,unpaid=0;
+      for(let k=0;k<12;k++){
+        ({b401,bRoth,bBrk,brkBasis,from401,fromBrk,fromRoth,gains}=pre);
+        let d=Math.max(0,due-surplus);
+        const x=Math.min(d,bBrk);if(x>0){const gf=Math.max(0,(bBrk-brkBasis)/bBrk);gains+=x*gf;brkBasis-=x*(1-gf);bBrk-=x;fromBrk+=x;d-=x;}
+        const use401=()=>{const y=Math.min(d,b401);b401-=y;from401+=y;d-=y;},useRoth=()=>{const z=Math.min(d,bRoth);bRoth-=z;fromRoth+=z;d-=z;};
+        if(penaltyApplies(age)){useRoth();use401();}else{use401();useRoth();}
+        unpaid=d;
+        tax=annualTax({pretaxWithdrawals:from401,rothConversion:conv,ssBenefit:ss,ltGains:gains,status:st,stateCode:inp.stateCode,age,spouseAge:age,inf});
+        // RMDs cannot occur before 59.5, so every from401 dollar here is voluntary and penalised when the rule applies
+        penalty=penaltyApplies(age)?from401*0.10:0;
+        const next=tax.total+penalty;if(Math.abs(next-due)<1)break;due=next;
+      }
+      const left=Math.max(0,surplus-due);if(left>0){bBrk+=left;brkBasis+=left;}   // money not needed goes back to brokerage
+      if(unpaid>1)need+=unpaid;
       ltPenalty += penalty;
       ltTax+=tax.total;ltFed+=tax.fed;ltState+=tax.state;
       const total=b401+bRoth+bBrk;if(total<=0&&dep===null)dep=age;
       rows.push({age,spend,ss,from401,fromBrk,fromRoth,rmd,conv,gains,penalty,taxableSS:tax.taxableSS,fed:tax.fed,state:tax.state,tax:tax.total,shortfall:need,b401:Math.max(0,b401),bRoth:Math.max(0,bRoth),bBrk:Math.max(0,bBrk),total:Math.max(0,total)});
     }
     const fRoth=Math.max(0,bRoth),fBrk=Math.max(0,bBrk),f401=Math.max(0,b401);
-    return{rows,ltTax,ltFed,ltState,ltPenalty,ltTotalCost:ltTax+ltPenalty,dep,RMD,ruleOf55,finalRoth:fRoth,finalBrk:fBrk,final401:f401,afterTax:fRoth+fBrk*.85+f401*.70-ltPenalty};
+    return{rows,ltTax,ltFed,ltState,ltPenalty,ltTotalCost:ltTax+ltPenalty,dep,RMD,ruleOf55,finalRoth:fRoth,finalBrk:fBrk,final401:f401,afterTax:fRoth+fBrk*.85+f401*.70};
   }
   window.__taxSim=simulate; // expose for testing
 
@@ -31999,10 +32074,7 @@ window.__taxPlannerBalances = function() {
     // stress test: bad early returns (−15%,−10%,−5% first 3 yrs, then normal)
     const stressInp={...inp};
     const stress=(()=>{
-      const seq=[-0.15,-0.10,-0.05];const s=JSON.parse(JSON.stringify(simulate(inp,'optimized')));
-      // rerun manually with altered early returns
-      const alt={...inp};let b401=inp.bal401k,bRoth=inp.balRoth,bBrk=inp.balBrokerage,brkBasis=inp.balBrokerage*(inp.brokerageBasisPct??.5),dep=null,ltTax=0;
-      for(let age=inp.retireAge;age<=inp.endAge;age++){const yr=age-inp.retireAge,ret=yr<3?seq[yr]:(inp.returnRate??.06),inf=Math.pow(1+(inp.inflRate??.025),yr);const spend=inp.annualSpend*inf,ss=age>=(inp.ssClaimAge??62)?inp.ssAnnual*inf:0;b401*=(1+ret);bRoth*=(1+ret);bBrk+=bBrk*ret;let need=Math.max(0,spend-ss);const take=(amt,src)=>Math.min(need,src);if(bBrk>0){const t=Math.min(need,bBrk);bBrk-=t;need-=t;}if(need>0&&b401>0){const t=Math.min(need,b401);b401-=t;need-=t;}if(need>0&&bRoth>0){const t=Math.min(need,bRoth);bRoth-=t;need-=t;}if((b401+bRoth+bBrk)<=0&&dep===null)dep=age;}
+      const dep=simulate({...inp,_seq:[-0.15,-0.10,-0.05]},'optimized').dep;
       return{dep,survives:!dep};
     })();
 
@@ -32042,12 +32114,12 @@ window.__taxPlannerBalances = function() {
     const steps = [];
     if (inp.bal401k > 0) steps.push({
       n:1, label:'401(k) / Traditional', color:'#e0a458',
-      why:`Draw first — up to the top of the ${bracketLabel} bracket. Filling this bucket while you're in a low bracket (before RMDs force larger, more expensive withdrawals later) is what drives most of the lifetime tax savings.`,
+      why:`Draw first — up to the top of the ${bracketLabel} bracket. Filling this bucket while you're in a low bracket (before RMDs force larger, more expensive withdrawals later) can lower the tax you owe later. The comparison table below shows whether it pays off for you.`,
       amt: y1 ? y1.from401 : 0,
     });
     if (inp.balBrokerage > 0) steps.push({
       n:steps.length+1, label:'Brokerage', color:'#58a6ff',
-      why:'Covers any remaining spending need. Only the gain portion is taxed (at capital-gains rates, usually cheaper than ordinary income), and the rest is a tax-free return of your own basis.',
+      why:'Covers any remaining spending need and the tax bill. Only the gain portion is taxed (at capital-gains rates, usually cheaper than ordinary income), and the rest is a tax-free return of your own basis.',
       amt: y1 ? y1.fromBrk : 0,
     });
     if (inp.balRoth > 0) steps.push({
@@ -32170,7 +32242,7 @@ window.__taxPlannerBalances = function() {
     }
 
     const obsHTML = obs.length ? '<div style="background:rgba(224,164,88,.05);border:1px solid rgba(224,164,88,.25);border-radius:10px;padding:14px 16px;margin-bottom:16px;">'
-      + '<div style="font-size:.85rem;font-weight:800;color:#e6edf3;margin-bottom:2px;">\U0001F4A1 What is driving your tax bill \u2014 and the levers that move it</div>'
+      + '<div style="font-size:.85rem;font-weight:800;color:#e6edf3;margin-bottom:2px;">\💡 What is driving your tax bill \u2014 and the levers that move it</div>'
       + '<div style="font-size:.7rem;color:#9aa7b4;margin-bottom:12px;">Every figure below is computed from your own inputs. Where a lever is testable, the engine was re-run with that one input changed.</div>'
       + obs.map(function(o,i){ return '<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:'+(i<obs.length-1?'12px':'0')+';">'
           + '<div style="flex-shrink:0;width:20px;height:20px;border-radius:50%;background:#e0a458;color:#0d1117;font-weight:800;font-size:.68rem;display:flex;align-items:center;justify-content:center;margin-top:1px;">'+(i+1)+'</div>'
@@ -32387,7 +32459,7 @@ window.__taxPlannerBalances = function() {
         ${pill('Strategy',level.charAt(0).toUpperCase()+level.slice(1),'#e6edf3')}
         ${pill('Lifetime Tax',f0(opt.ltTax),'#e74c3c')}
         ${pill('vs Naive Tax',(savedTax>=0?'−':'+')+f0(Math.abs(savedTax)),savedTax>=0?'#3fb950':'#e0a458')}
-        ${pill('After-Tax Estate',f0(opt.afterTax),'#3fb950')}
+        ${pill('After-Tax Estate',f0(opt.afterTax)+`<div style="font-size:.66rem;font-weight:600;color:#9aa7b4;margin-top:2px;">about ${f0(opt.afterTax/Math.pow(1+inp.inflRate,inp.endAge-inp.retireAge))} in today's dollars</div>`,'#3fb950')}
         ${pill('Ending Roth',f0(opt.finalRoth),'#3fb950')}
         ${pill('RMD Age',String(opt.RMD),'#e6edf3')}
       </div>
@@ -32398,7 +32470,7 @@ window.__taxPlannerBalances = function() {
       ${obsHTML}
 
       <div style="background:rgba(52,152,219,.06);border:1px solid rgba(52,152,219,.22);border-radius:10px;padding:12px 14px;margin-bottom:16px;font-size:.8rem;color:#9aa7b4;line-height:1.5;">
-        <strong style="color:#e6edf3;">Strategy comparison</strong> — same inputs, four conversion aggressiveness levels. ★ = best after-tax estate. Note the trade-off: aggressive usually pays <em>more</em> lifetime tax but leaves a larger tax-free estate.
+        <strong style="color:#e6edf3;">Strategy comparison</strong> — same inputs, four conversion aggressiveness levels. ★ = best after-tax estate. Converting more means paying more tax up front, so it does not always leave you with more.
         <table style="width:100%;border-collapse:collapse;margin-top:10px;">
           <thead><tr style="font-size:.68rem;color:#9aa7b4;border-bottom:1.5px solid #30363d;">
             <th style="padding:5px 8px;text-align:left;color:#9aa7b4;">Preset</th><th style="padding:5px 8px;text-align:right;color:#9aa7b4;">Lifetime Tax</th><th style="padding:5px 8px;text-align:right;color:#9aa7b4;">After-Tax Estate</th><th style="padding:5px 8px;text-align:right;color:#9aa7b4;">Ending Roth</th><th style="padding:5px 8px;text-align:right;color:#9aa7b4;">Depletes</th>
@@ -32423,7 +32495,7 @@ window.__taxPlannerBalances = function() {
       ${suggHTML}
 
       <p style="font-size:.66rem;color:#9aa7b4;margin-top:12px;line-height:1.5;">
-        <strong>⚠️ Estates only — not tax advice.</strong> Uses 2026 federal (IRS Rev. Proc. 2025-32) and California (FTB 2025) figures. After-tax estate applies rough haircuts (401k ×0.70, brokerage ×0.85, Roth ×1.0). Does <strong>not</strong> model IRMAA Medicare surcharges, NIIT (3.8%), ACA subsidies, state-specific SS rules, or market volatility beyond the stress test. Consult a CPA or CFP before executing Roth conversions.
+        <strong>⚠️ Estimates only — not tax advice.</strong> Taxes are paid out of the accounts each year, and brackets rise with inflation. Uses 2026 federal (IRS Rev. Proc. 2025-32) and California (FTB 2025) figures. After-tax estate applies rough haircuts (401k ×0.70, brokerage ×0.85, Roth ×1.0). Does <strong>not</strong> model IRMAA Medicare surcharges, NIIT (3.8%), ACA subsidies, state-specific SS rules, or market volatility beyond the stress test. Consult a CPA or CFP before executing Roth conversions.
       </p>`;
     el.scrollIntoView({behavior:'smooth',block:'nearest'});
   };
@@ -32436,6 +32508,7 @@ window.__taxPlannerBalances = function() {
     // always type the numbers in manually.
     try{
       let b = null;
+      if (typeof window.__tpFill === 'function') { window.__tpFill(); return; }
       if (typeof window.__taxPlannerBalances === 'function') {
         b = window.__taxPlannerBalances();
       } else if (typeof calculateHoldingsAndCash === 'function') {
@@ -32497,6 +32570,7 @@ window.__taxPlannerBalances = function() {
         ${sel('Roth Conversion','tpAggr',[['none','None — no conversions'],['conservative','Conservative — fill 12%'],['moderate','Moderate — fill 22%'],['aggressive','Aggressive — fill 24%']],'moderate',2)}
         ${sel('Spending Source','tpSpendSrc',[['401k','401k first (bracket-fill)'],['brk-light','Brokerage first \u2014 lighter conversion'],['brk-fill','Brokerage first \u2014 keep full bracket-fill']],'401k')}
       </div>
+      <div id="tpFillNote" data-no-i18n style="font-size:.76rem;color:#9aa7b4;line-height:1.6;margin-bottom:12px;"><span></span><button type="button" onclick="window.__tpFill(true)" style="font:inherit;color:#58a6ff;background:none;border:0;padding:4px 0;cursor:pointer;text-decoration:underline;">Refill from my accounts</button></div>
       <button onclick="window.runTaxPlanner()" style="padding:9px 20px;background:#3498db;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:.9rem;cursor:pointer;margin-bottom:8px;">▶ Run Tax Analysis</button>
       <div id="tpResults" style="margin-top:16px;"></div>`;
     // Insert near the existing withdrawal widget if present, else at end of body.
