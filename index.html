@@ -27768,13 +27768,18 @@ body.privacy-mode #kNW svg text.m, body.privacy-mode #kNW table.m td + td, body.
       ['goal', L('Retirement goal ($)', 'Mục tiêu hưu trí ($)'), c.retirementGoal || ''], ['growth', L('Expected growth (%/yr)', 'Tăng trưởng dự kiến (%/năm)'), c.coastGrowthRate], ['inflation', L('Inflation (%/yr)', 'Lạm phát (%/năm)'), P.inflation],
       ['salary', L('Salary ($/yr)', 'Lương ($/năm)'), P.salary], ['contrib401k', L('401(k) contribution ($/yr)', 'Đóng 401(k) ($/năm)'), P.contrib401k], ['monthlyBrk', L('Brokerage contribution ($/mo)', 'Đóng brokerage ($/tháng)'), P.monthlyBrk],
       ['ssMonthly', L('Social Security ($/mo)', 'Social Security ($/tháng)'), P.ssMonthly], ['spend', L('Retirement spending ($/yr)', 'Chi tiêu khi hưu ($/năm)'), P.spend]];
+    const MONEY = ['goal', 'salary', 'contrib401k', 'monthlyBrk', 'ssMonthly', 'spend'], commas = t => { const [a, ...b] = String(t).replace(/[$,\s]/g, '').split('.'); return a.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (b.length ? '.' + b.join('') : ''); };
     const sel = (id, lab, opts, cur) => `<label>${lab}<select class="kp-in" id="kpf_${id}">${opts.map(([v, n]) => `<option value="${v}"${v === (cur || '') ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`;
     const d = dialog(`<div class="kg-head"><div class="kg-title">${L('My Profile', 'Hồ sơ của tôi')}</div><button class="kg-btn" data-close>${L('Close', 'Đóng')}</button></div>
       <p class="kg-sub" style="margin:8px 0;">${L('Enter these once. Coast FIRE, Target 62, the 401k Optimizer and the Tax Planner all use them. Leave a box empty to keep that tool’s own default.', 'Chỉ cần nhập một lần. Coast FIRE, Target 62, 401k Optimizer và Tax Planner đều dùng chung. Ô để trống thì công cụ giữ số mặc định của nó.')}</p>
-      <form id="kpfForm"><div class="kp-form">${F.map(([k, lab, v]) => `<label>${lab}<input class="kp-in" id="kpf_${k}" inputmode="decimal" autocomplete="off" value="${val(v)}"></label>`).join('')}
+      <form id="kpfForm"><div class="kp-form">${F.map(([k, lab, v]) => `<label>${lab}<input class="kp-in" id="kpf_${k}" inputmode="decimal" autocomplete="off" value="${MONEY.includes(k) ? commas(val(v)) : val(v)}"></label>`).join('')}
       ${sel('filing', L('Filing status', 'Tình trạng khai thuế'), [['', '—'], ['mfj', 'Married filing jointly'], ['single', 'Single'], ['hoh', 'Head of household']], P.filing)}
       ${sel('state', L('State', 'Tiểu bang'), [['', '—'], ['none', L('No state tax', 'Không thuế bang')], ['CA', 'California'], ['TX', 'Texas'], ['FL', 'Florida'], ['NV', 'Nevada'], ['WA', 'Washington']], P.state)}</div>
       <p class="kg-sub" id="kpfErr" role="alert"></p><button class="kg-btn main" type="submit">${L('Save profile', 'Lưu hồ sơ')}</button></form>`);
+    MONEY.forEach(k => { const i = d.q('#kpf_' + k); i.addEventListener('input', () => {      // thousands separators while typing, cursor stays put
+      const right = i.value.length - i.selectionStart, t = commas(i.value); if (t === i.value) return;
+      i.value = t; const at = Math.max(0, t.length - right); i.setSelectionRange(at, at);
+    }); });
     d.q('#kpf_birthYear').focus();
     d.q('#kpfForm').onsubmit = async e => {
       e.preventDefault();
