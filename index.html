@@ -5163,6 +5163,19 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
       Compares your current pace vs maxing contributions every year.
     </div>
 
+    <style>
+      .t62-seg { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:6px; }
+      .t62-seg label { display:inline-flex; align-items:center; gap:8px; min-height:40px; padding:6px 14px; border:1px solid var(--border-color); border-radius:8px; cursor:pointer; font-size:13px; font-weight:600; color:var(--text-primary); }
+      .t62-seg label:has(input:checked) { border-color:var(--accent-primary); background:color-mix(in srgb, var(--accent-primary) 12%, transparent); }
+      #target62-tab .t62-off { opacity:0.45; }
+      @media (max-width:600px) { #t62Cards { grid-template-columns:1fr !important; } }
+    </style>
+    <div class="t62-seg" role="radiogroup" aria-label="Accounts to count">
+      <label><input type="radio" name="t62Acct" value="brk" onchange="t62SetMode(this.value)"><span>Brokerage + Roth IRA only</span></label>
+      <label><input type="radio" name="t62Acct" value="k401" onchange="t62SetMode(this.value)"><span>Include 401(k)</span></label>
+    </div>
+    <div id="t62ModeNote" style="font-size:12px;color:var(--text-secondary);margin-bottom:14px;" data-no-i18n></div>
+
     <!-- Inputs grid -->
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;">
       <div>
@@ -5218,7 +5231,7 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
     </div>
 
     <!-- Scenario B age bracket selector -->
-    <div style="background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:8px;padding:12px;margin-bottom:14px;">
+    <div id="t62BracketBox" style="background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:8px;padding:12px;margin-bottom:14px;">
       <div style="font-size:11px;color:var(--accent-primary);letter-spacing:2px;margin-bottom:8px;">⚡ SCENARIO B — IRS MAX 401k BRACKET (2026)</div>
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
         <select id="t62AgeBracket"
@@ -28979,6 +28992,9 @@ Combined Rate¦Thuế suất gộp
 Loss — No Tax Owed¦Lỗ — không phải đóng thuế
 SCENARIO A — CURRENT PACE¦KỊCH BẢN A — TỐC ĐỘ HIỆN TẠI
 SCENARIO B — MAX CONTRIBUTIONS¦KỊCH BẢN B — GÓP TỐI ĐA
+SCENARIO B — PACE THAT REACHES THE GOAL¦KỊCH BẢN B — MỨC GÓP ĐỂ ĐẠT MỤC TIÊU
+Brokerage + Roth IRA only¦Chỉ Brokerage + Roth IRA
+Include 401(k)¦Tính cả 401(k)
 Claim at 62 (early)¦Nhận lúc 62 (sớm)
 Claim at 67 (FRA)¦Nhận lúc 67 (đủ tuổi)
 Claim at 70 (max)¦Nhận lúc 70 (tối đa)
@@ -31216,6 +31232,7 @@ window.stCalcTax = function(id) {
     const {
       currentAge, currentNetWorth, annual401kContrib, brokerageMonthly,
       expectedReturn, targetAge, goal, ssMonthlyPIA, inflationRate, ageBracket,
+      with401k = true, brokerageMonthlyB = brokerageMonthly,
     } = inputs;
 
     const target = targetAge || 62;
@@ -31236,10 +31253,10 @@ window.stCalcTax = function(id) {
     for (let i = 0; i <= yearsToTarget; i++) {
       const age = currentAge + i;
       const y   = year + i;
-      const irsMax = t62MaxContrib(age, ageBracket);
+      const irsMax = with401k ? t62MaxContrib(age, ageBracket) : 0;   // brokerage-only view: no 401(k) money goes in
 
-      const fullContribA = annual401kContrib + (brokerageMonthly * 12 * Math.pow(1 + inflationRate, i));
-      const fullContribB = irsMax + (brokerageMonthly * 12 * Math.pow(1 + inflationRate, i));
+      const fullContribA = (with401k ? annual401kContrib : 0) + (brokerageMonthly * 12 * Math.pow(1 + inflationRate, i));
+      const fullContribB = irsMax + (brokerageMonthlyB * 12 * Math.pow(1 + inflationRate, i));
 
       const frac = (i === 0) ? firstYearFraction : 1;
       const contribA = Math.round(fullContribA * frac);
@@ -31281,6 +31298,13 @@ window.stCalcTax = function(id) {
     };
   }
 
+  // Monthly amount (today's dollars, raised with inflation each year) that lands exactly on the goal at the target age
+  function t62Needed(inputs) {
+    const end = m => runTarget62(Object.assign({}, inputs, { brokerageMonthly: m })).finalA;
+    const f0 = end(0), f1 = end(10000);
+    return f0 >= inputs.goal ? 0 : Math.ceil((inputs.goal - f0) / ((f1 - f0) / 10000));
+  }
+
   function renderTarget62(result, chartCanvasId, tableId, summaryId) {
     if (result.error) {
       const el = document.getElementById(summaryId);
@@ -31295,6 +31319,9 @@ window.stCalcTax = function(id) {
     if (sumEl) {
       const { goalHitA, goalHitB, finalA, finalB, withdrawA, withdrawB,
               ssAge62, ssFRA, ssAge70, inputs, irsMaxAtTarget } = result;
+      const only = inputs.with401k === false, need = inputs.needMonthly || 0, now = inputs.brokerageMonthly || 0;
+      const more = Math.max(0, need - now);
+      const needHtml = `<div style="background:rgba(243,156,18,0.10);border:1px solid rgba(243,156,18,0.35);border-radius:12px;padding:14px 16px;margin-bottom:12px;font-size:0.9rem;line-height:1.6;" data-no-i18n>${t62NeedText(inputs, need, now, more, fmt$0)}</div>`;
 
       const goalAHtml = goalHitA
         ? `<span style="color:#27ae60;font-weight:700;">✓ Age ${goalHitA.age} (${goalHitA.year})</span>`
@@ -31303,8 +31330,8 @@ window.stCalcTax = function(id) {
         ? `<span style="color:#27ae60;font-weight:700;">✓ Age ${goalHitB.age} (${goalHitB.year})</span>`
         : `<span style="color:#e74c3c;">Not reached by age ${inputs.targetAge||62}</span>`;
 
-      sumEl.innerHTML = `
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
+      sumEl.innerHTML = needHtml + `
+        <div id="t62Cards" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
           <div style="background:rgba(39,174,96,0.08);border:1px solid rgba(39,174,96,0.25);border-radius:12px;padding:16px;">
             <div style="font-size:0.7rem;letter-spacing:1px;opacity:0.7;margin-bottom:6px;">SCENARIO A — CURRENT PACE</div>
             <div style="font-size:1.5rem;font-weight:800;">${fmt$0(finalA)}</div>
@@ -31313,9 +31340,9 @@ window.stCalcTax = function(id) {
             <div style="font-size:0.75rem;opacity:0.7;margin-top:6px;">4% rule: ${fmt$(withdrawA)}/mo</div>
           </div>
           <div style="background:rgba(52,152,219,0.08);border:1px solid rgba(52,152,219,0.25);border-radius:12px;padding:16px;">
-            <div style="font-size:0.7rem;letter-spacing:1px;opacity:0.7;margin-bottom:6px;">SCENARIO B — MAX CONTRIBUTIONS</div>
+            <div style="font-size:0.7rem;letter-spacing:1px;opacity:0.7;margin-bottom:6px;">${only ? 'SCENARIO B — PACE THAT REACHES THE GOAL' : 'SCENARIO B — MAX CONTRIBUTIONS'}</div>
             <div style="font-size:1.5rem;font-weight:800;color:#3498db;">${fmt$0(finalB)}</div>
-            <div style="font-size:0.75rem;opacity:0.7;margin:4px 0;">at age ${inputs.targetAge||62} · IRS max = ${fmt$0(irsMaxAtTarget)}/yr</div>
+            <div style="font-size:0.75rem;opacity:0.7;margin:4px 0;">at age ${inputs.targetAge||62} · ${only ? fmt$0(inputs.brokerageMonthlyB) + '/mo' : 'IRS max = ' + fmt$0(irsMaxAtTarget) + '/yr'}</div>
             <div style="font-size:0.8rem;">Goal: ${goalBHtml}</div>
             <div style="font-size:0.75rem;opacity:0.7;margin-top:6px;">4% rule: ${fmt$(withdrawB)}/mo</div>
           </div>
@@ -31343,7 +31370,7 @@ window.stCalcTax = function(id) {
           </div>
         </div>` : ''}
 
-        <div style="background:rgba(243,156,18,0.08);border:1px solid rgba(243,156,18,0.25);border-radius:12px;padding:14px;margin-bottom:16px;font-size:0.78rem;line-height:1.7;">
+        <div style="${only ? 'display:none;' : ''}background:rgba(243,156,18,0.08);border:1px solid rgba(243,156,18,0.25);border-radius:12px;padding:14px;margin-bottom:16px;font-size:0.78rem;line-height:1.7;">
           <strong>⚡ SECURE 2.0 Super Catch-Up (Ages 60–63)</strong><br>
           Under SECURE 2.0, ages 60–63 get a special catch-up limit of <strong>${fmt$0(T62_LIMITS.base + T62_LIMITS.catchup_6063)}/yr</strong>
           vs the standard ${fmt$0(T62_LIMITS.base + T62_LIMITS.catchup_50)}/yr for ages 50–59.
@@ -31366,7 +31393,7 @@ window.stCalcTax = function(id) {
         data: { labels, datasets: [
           { label: 'Scenario A — Current Pace', data: dataA, borderColor: '#27ae60',
             backgroundColor: 'rgba(39,174,96,0.06)', borderWidth: 2.5, pointRadius: 3, fill: false, tension: 0.3 },
-          { label: 'Scenario B — Max Contributions', data: dataB, borderColor: '#3498db',
+          { label: result.inputs.with401k === false ? 'Scenario B — Reaches The Goal' : 'Scenario B — Max Contributions', data: dataB, borderColor: '#3498db',
             backgroundColor: 'rgba(52,152,219,0.06)', borderWidth: 2.5, pointRadius: 3, fill: false, tension: 0.3 },
           { label: 'Goal', data: goalLine, borderColor: '#f39c12',
             borderWidth: 1.5, borderDash: [6, 4], pointRadius: 0, fill: false },
@@ -31391,14 +31418,14 @@ window.stCalcTax = function(id) {
     const tableEl = document.getElementById(tableId);
     if (tableEl) {
       const rows = result.results.map(r => {
-        const catchupLabel = r.catchupBracket === 'SUPER'
+        const catchupLabel = result.inputs.with401k === false ? '' : r.catchupBracket === 'SUPER'
           ? '<span style="color:#f39c12;font-weight:700;font-size:0.65rem;">⚡SUPER</span>'
           : r.catchupBracket === 'STANDARD'
           ? '<span style="color:#9b59b6;font-size:0.65rem;">CATCH-UP</span>' : '';
         return `<tr style="border-bottom:1px solid var(--border-color);">
           <td style="padding:6px 8px;font-weight:700;">${r.age} ${catchupLabel}</td>
           <td style="padding:6px 8px;">${r.year}</td>
-          <td style="padding:6px 8px;text-align:right;">${fmt$0(r.irsMax)}</td>
+          <td style="padding:6px 8px;text-align:right;">${result.inputs.with401k === false ? '–' : fmt$0(r.irsMax)}</td>
           <td style="padding:6px 8px;text-align:right;">${fmt$0(r.contribA)}</td>
           <td style="padding:6px 8px;text-align:right;">${fmt$0(r.contribB)}</td>
           <td style="padding:6px 8px;text-align:right;color:#27ae60;font-weight:700;">${fmt$0(r.balanceA)}</td>
@@ -31464,10 +31491,49 @@ window.stCalcTax = function(id) {
     return 0;
   }
 
+  const t62Vi = () => { try { return document.documentElement.lang === 'vi' || localStorage.getItem('appLang') === 'vi'; } catch (e) { return false; } };
+  const t62Usd = n => '$' + Math.round(n || 0).toLocaleString('en-US');
+  const t62Mode = () => { try { return localStorage.getItem('t62Accounts') === 'k401' ? 'k401' : 'brk'; } catch (e) { return 'brk'; } };
+  const t62K401 = () => (window._k401Link && window._k401Link.value401k > 0) ? window._k401Link.value401k : null;
+  function t62NeedText(inputs, need, now, more, f) {
+    const who = inputs.with401k === false ? ['Brokerage + Roth IRA', 'Brokerage + Roth IRA'] : ['With the 401(k)', 'Tính cả 401(k)'], age = inputs.targetAge || 62, vi = t62Vi();
+    if (!more) return vi ? `<b>${who[1]}:</b> đang đi đúng hướng. Với ${f(now)}/tháng, bạn đạt ${f(inputs.goal)} trước hoặc đúng tuổi ${age}.` : `<b>${who[0]}:</b> on track. At ${f(now)}/mo you reach ${f(inputs.goal)} by age ${age}.`;
+    return vi ? `<b>${who[1]}:</b> để đạt ${f(inputs.goal)} lúc ${age} tuổi, cần <b>${f(need)}/tháng</b>. Hiện là ${f(now)}/tháng, cần thêm <b>${f(more)}/tháng</b>. Số tiền này tăng ${+(inputs.inflationRate * 100).toFixed(2)}% mỗi năm.`
+      : `<b>${who[0]}:</b> to reach ${f(inputs.goal)} at age ${age} you need <b>${f(need)}/mo</b>. You put in ${f(now)}/mo now, so <b>${f(more)}/mo more</b>. The amount rises ${+(inputs.inflationRate * 100).toFixed(2)}% each year.`;
+  }
+  window.t62ShowMode = function() {
+    const m = t62Mode(), live = t62GetLivePortfolio(), k = t62K401(), vi = t62Vi(), note = document.getElementById('t62ModeNote');
+    document.querySelectorAll('input[name="t62Acct"]').forEach(i => { i.checked = i.value === m; });
+    const off = m === 'brk', c = document.getElementById('t62Contrib401k');
+    if (c) { c.parentNode.classList.toggle('t62-off', off); c.disabled = off; }
+    const b = document.getElementById('t62BracketBox'), sel = document.getElementById('t62AgeBracket'); if (b) b.classList.toggle('t62-off', off); if (sel) sel.disabled = off;
+    if (!note || !live) return;
+    const typed = parseFloat(String((document.getElementById('t62Worth') || {}).value || '').replace(/,/g, '')) || 0;
+    if (typed) { note.textContent = vi ? `Bắt đầu từ ${t62Usd(typed)}, số bạn tự nhập ở ô Current net worth. Xóa ô đó để dùng số tự động.` : `Starts from ${t62Usd(typed)}, the amount you typed in Current net worth. Clear that box to use the automatic total.`; return; }
+    note.textContent = off ? (vi ? `Bắt đầu từ ${t62Usd(live)}. Không tính 401(k) và tiền góp vào 401(k).` : `Starts from ${t62Usd(live)}. The 401(k) and what you put into it are left out.`)
+      : k ? (vi ? `Bắt đầu từ ${t62Usd(live + k)}: ${t62Usd(live)} + 401(k) ${t62Usd(k)}.` : `Starts from ${t62Usd(live + k)}: ${t62Usd(live)} + 401(k) ${t62Usd(k)}.`)
+      : (vi ? 'Chưa đọc được 401(k). Hãy kết nối app 401k trong tab 401(k) & 529.' : 'The 401(k) could not be read. Connect the 401k app in the 401(k) & 529 tab.');
+  };
+  window.t62SetMode = function(v) {
+    try { localStorage.setItem('t62Accounts', v); } catch (e) {}
+    window.t62ShowMode();
+    if (document.getElementById('t62Summary').innerHTML) window.runT62Secure();
+  };
+  window.addEventListener('load', () => {
+    const tr = window.stockTracker, st = tr && tr.switchTab; window.t62ShowMode();
+    if (st) tr.switchTab = function(x) { const out = st.apply(tr, arguments); if (x === 'target62') { window.t62ShowMode(); setTimeout(window.t62ShowMode, 1500); } return out; };
+  });
+
   window.runT62Secure = function() {
     const parseVal = id => parseFloat((document.getElementById(id).value||'0').replace(/,/g,'')) || 0;
     const worth = parseVal('t62Worth');
-    const liveVal = t62GetLivePortfolio();
+    const with401k = t62Mode() === 'k401', k401 = t62K401();
+    window.t62ShowMode();
+    if (with401k && !worth && k401 == null) {
+      document.getElementById('t62Summary').innerHTML = '<div style="color:#e67e22;padding:12px;">⚠️ The 401(k) could not be read yet. Wait a few seconds, or connect the 401k app in the 401(k) & 529 tab.</div>';
+      return;
+    }
+    const livePart = t62GetLivePortfolio(), liveVal = livePart ? livePart + (with401k ? k401 || 0 : 0) : 0;
 
     if (!worth && !liveVal) {
       document.getElementById('t62Summary').innerHTML =
@@ -31498,8 +31564,12 @@ window.stCalcTax = function(id) {
       goal:              parseVal('t62Goal') || 3000000,
       ssMonthlyPIA:      parseVal('t62SS'),
       inflationRate:     (parseVal('t62Inflation') || 3) / 100,
-      ageBracket,
+      ageBracket, with401k,
     };
+    if (inputs.targetAge > inputs.currentAge) {
+      inputs.needMonthly = t62Needed(inputs);
+      if (!with401k) inputs.brokerageMonthlyB = Math.max(inputs.needMonthly, inputs.brokerageMonthly);
+    }
     const result = runTarget62(inputs);
     renderTarget62(result, 't62Chart', 't62Table', 't62Summary');
   };
