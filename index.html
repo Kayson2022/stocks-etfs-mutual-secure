@@ -4679,17 +4679,17 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
 <div class="portfolio-inner">
 <div class="summary-main">
 <div class="summary-label" id="summary-banner-label">Combined Total</div>
-<div class="summary-total"><span class="summary-value" id="combined-total-value">$0.00</span></div>
+<div class="summary-total"><span class="summary-value" id="combined-total-value">$0</span></div>
 <div class="summary-subline">
 <span class="summary-arrow" id="total-pl-arrow">▲</span>
-<span class="summary-value" id="total-pl-today">$0.00</span>
+<span class="summary-value" id="total-pl-today">$0</span>
 <span class="summary-subline-sep">&nbsp;&nbsp;&nbsp;</span>
 <span class="summary-value" id="total-pl-percent-today">0.00%</span>
 <span class="summary-subline-tail" id="total-pl-today-label"> today</span>
 </div>
 <div class="summary-badges">
-<div class="summary-badge">Unrealized P/L: <span class="summary-value" id="total-pl-unrealized">$0.00</span></div>
-<div class="summary-badge">Realized P/L: <span class="summary-value" id="total-pl-realized">$0.00</span></div>
+<div class="summary-badge">Unrealized P/L: <span class="summary-value" id="total-pl-unrealized">$0</span></div>
+<div class="summary-badge">Realized P/L: <span class="summary-value" id="total-pl-realized">$0</span></div>
 <button class="summary-toggle" id="toggle-ah-btn" type="button">🌑 Show After-Hours</button>
 <button class="summary-toggle" id="toggle-cash-btn" type="button" onclick="window.toggleIncludeCash()" title="Add your SPAXX / VMFXX cash (read from the 401k app) to Combined Total">💵 Include cash: On</button>
 <span class="summary-match" id="cash-match-check"></span>
@@ -4698,11 +4698,11 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
 <div class="summary-grid">
 <div class="summary-item">
 <div class="summary-item-label">Stocks Total Value</div>
-<div class="summary-item-value"><span class="summary-value" id="stocks-total-value">$0.00</span></div>
+<div class="summary-item-value"><span class="summary-value" id="stocks-total-value">$0</span></div>
 </div>
 <div class="summary-item">
 <div class="summary-item-label">Mutual Fund Value</div>
-<div class="summary-item-value"><span class="summary-value" id="mutual-fund-total-value">$0.00</span></div>
+<div class="summary-item-value"><span class="summary-value" id="mutual-fund-total-value">$0</span></div>
 </div>
 <div class="summary-item" id="cash-summary-item">
 <div class="summary-item-label">💵 Cash &amp; Money Market <button type="button" class="summary-zoom" onclick="window.showCashDetails()" title="Show where the cash is" aria-label="Cash details">🔍</button></div>
@@ -4711,11 +4711,11 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
 </div>
 <div class="summary-item">
 <div class="summary-item-label">Total Contributions</div>
-<div class="summary-item-value"><span class="summary-value" id="total-contributions">$0.00</span></div>
+<div class="summary-item-value"><span class="summary-value" id="total-contributions">$0</span></div>
 </div>
 <div class="summary-item">
 <div class="summary-item-label" id="total-dividends-label">Total Dividends</div>
-<div class="summary-item-value"><span class="summary-value" id="total-dividends">$0.00</span></div>
+<div class="summary-item-value"><span class="summary-value" id="total-dividends">$0</span></div>
 </div>
 <div class="summary-item summary-item-pair">
 <div><div class="summary-item-label">Active Stocks</div>
@@ -5344,7 +5344,7 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
 <div class="chart-title-group">
 <h4 id="portfolio-chart-title">Portfolio Performance</h4>
 <!-- New Dynamic Value Display -->
-<div class="chart-big-value" id="chart-current-value">$0.00</div>
+<div class="chart-big-value" id="chart-current-value">$0</div>
 </div>
 <div class="chart-controls" id="performance-chart-controls">
 <div class="top-movers-control" style="margin-top: 8px; text-align:center;">
@@ -5381,9 +5381,9 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
 <!-- Today's Performance Bar Chart Wrapper (Hidden by default) -->
 <div id="bar-chart-wrapper" style="display: none;">
   <div id="today-chart-summary" style="display:flex; gap:12px; flex-wrap:wrap; justify-content:center; padding:12px 0 8px; border-bottom:1px solid var(--border-color); margin-bottom:12px;">
-    <div class="today-stat-pill"><span class="today-stat-label">Gains</span><span class="today-stat-value positive" id="today-stat-gains">+$0.00</span></div>
-    <div class="today-stat-pill"><span class="today-stat-label">Losses</span><span class="today-stat-value negative" id="today-stat-losses">-$0.00</span></div>
-    <div class="today-stat-pill"><span class="today-stat-label">Net Today</span><span class="today-stat-value" id="today-stat-net">$0.00</span></div>
+    <div class="today-stat-pill"><span class="today-stat-label">Gains</span><span class="today-stat-value positive" id="today-stat-gains">+$0</span></div>
+    <div class="today-stat-pill"><span class="today-stat-label">Losses</span><span class="today-stat-value negative" id="today-stat-losses">-$0</span></div>
+    <div class="today-stat-pill"><span class="today-stat-label">Net Today</span><span class="today-stat-value" id="today-stat-net">$0</span></div>
     <div class="today-stat-pill"><span class="today-stat-label">Best Mover</span><span class="today-stat-value positive" id="today-stat-best">&#8212;</span></div>
     <div class="today-stat-pill"><span class="today-stat-label">Worst Mover</span><span class="today-stat-value negative" id="today-stat-worst">&#8212;</span></div>
   </div>
@@ -7963,6 +7963,13 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
                 }
                 this.handleAuthentication();
             }
+            // whole dollars: Combined Total card and Portfolio Today (2026-12-22)
+            formatWhole(num) {
+                if (typeof num !== 'number' || !isFinite(num)) return num;
+                const v = Math.round(num * (window._fxRate || 1)) || 0;
+                try { return v.toLocaleString(window._fxLocale || 'en-US', { style: 'currency', currency: window._fxCode || 'USD', maximumFractionDigits: 0 }); }
+                catch (e) { return this.formatCurrency(num); }
+            }
             formatCurrency(num) {
                 if (typeof num !== 'number') return num;
                 const rate   = window._fxRate   || 1;
@@ -9620,7 +9627,7 @@ renderPortfolioSummary() {
 
                 const setElement = (el, value, isPercent = false) => {
                     if (!el) return;
-                    el.textContent = isPercent ? `${this.formatNumber(value, 2)}%` : this.formatCurrency(value);
+                    el.textContent = isPercent ? `${this.formatNumber(value, 2)}%` : this.formatWhole(value);
                     el.className = `summary-value ${value >= 0 ? 'positive' : 'negative'}`;
                 };
                 // Update arrow indicator
@@ -9655,7 +9662,7 @@ renderPortfolioSummary() {
                         const typeAll = !assetTypeTerm || assetTypeTerm === 'all';
                         const rows = link.cash.filter(c => typeAll && window.matchesAccountFilter({ platform: c.securePlatform, accountType: c.accountType }, platformFilterTerm));
                         const cashTotal = rows.reduce((a, c) => a + c.value, 0);
-                        if (cashBox) { cashBox.textContent = this.formatCurrency(cashTotal); cashBox.className = 'summary-value'; }
+                        if (cashBox) { cashBox.textContent = this.formatWhole(cashTotal); cashBox.className = 'summary-value'; }
                         window._cashRowsShown = rows;   // details live in the 🔍 pop-up
                         if (includeCash) _cashShown = cashTotal;
                         // Does Secure (holdings + cash) match the 401k app's brokerage + Roth total?
@@ -9664,7 +9671,7 @@ renderPortfolioSummary() {
                             if (allView && link.brokerageTotal > 0) {
                                 const diff = (combinedMetrics.totalCurrentValue + cashTotal) - link.brokerageTotal;
                                 const ok = Math.abs(diff) <= Math.max(50, link.brokerageTotal * 0.002);
-                                chk.innerHTML = (ok ? '✓ Matches 401k app' : `vs 401k app: ${diff > 0 ? '+' : '−'}${this.formatCurrency(Math.abs(diff))}`) + ' <span aria-hidden="true">🔍</span>';
+                                chk.innerHTML = (ok ? '✓ Matches 401k app' : `vs 401k app: ${diff > 0 ? '+' : '−'}${this.formatWhole(Math.abs(diff))}`) + ' <span aria-hidden="true">🔍</span>';
                                 chk.onclick = () => window.showMatchDetails();
                                 chk.style.cursor = 'pointer';
                                 chk.className = 'summary-match ' + (ok ? 'ok' : 'off');
@@ -9706,7 +9713,7 @@ renderPortfolioSummary() {
                 }
                 
                 const contributionsEl = document.getElementById('total-contributions');
-                if (contributionsEl) contributionsEl.textContent = this.formatCurrency(combinedMetrics.totalContributions);
+                if (contributionsEl) contributionsEl.textContent = this.formatWhole(combinedMetrics.totalContributions);
 
                 // (v22) real dividends of the last 12 months from 💵 Dividend Income, once loaded
                 // (v24) follow the account / type filter — the all-accounts total showed even when one account was picked
@@ -9730,7 +9737,7 @@ renderPortfolioSummary() {
                 // Update the big chart value
                 const chartValueEl = document.getElementById('chart-current-value');
                 if (chartValueEl) {
-                    chartValueEl.textContent = this.formatCurrency(allValue);
+                    chartValueEl.textContent = this.formatWhole(allValue);
                     chartValueEl.classList.remove('positive', 'negative');
                     chartValueEl.classList.add(allTodayPL >= 0 ? 'positive' : 'negative');
                 }
@@ -11691,7 +11698,7 @@ getOldestTransactionDate(item) {
                     const el = document.getElementById(id);
                     if (!el) return;
                     const sign = val >= 0 ? '+' : '';
-                    el.textContent = prefix ? `${prefix}: ${sign}${this.formatCurrency(Math.abs(val))}` : `${sign}${this.formatCurrency(val)}`;
+                    el.textContent = prefix ? `${prefix}: ${sign}${this.formatWhole(Math.abs(val))}` : `${sign}${this.formatWhole(val)}`;
                     el.className = 'today-stat-value ' + (val >= 0 ? 'positive' : 'negative');
                 };
 
@@ -11701,20 +11708,20 @@ getOldestTransactionDate(item) {
                 const netEl = document.getElementById('today-stat-net');
                 if (netEl) {
                     const sign = netToday >= 0 ? '+' : '';
-                    netEl.textContent = sign + this.formatCurrency(netToday);
+                    netEl.textContent = sign + this.formatWhole(netToday);
                     netEl.className = 'today-stat-value ' + (netToday >= 0 ? 'positive' : 'negative');
                 }
 
                 const bestEl = document.getElementById('today-stat-best');
                 if (bestEl) {
                     const sign = bestMover.change >= 0 ? '+' : '';
-                    bestEl.textContent = `${bestMover.symbol} (${sign}${this.formatCurrency(bestMover.change)})`;
+                    bestEl.textContent = `${bestMover.symbol} (${sign}${this.formatWhole(bestMover.change)})`;
                     bestEl.className = 'today-stat-value positive';
                 }
                 const worstEl = document.getElementById('today-stat-worst');
                 if (worstEl) {
                     const sign = worstMover.change >= 0 ? '+' : '';
-                    worstEl.textContent = `${worstMover.symbol} (${sign}${this.formatCurrency(worstMover.change)})`;
+                    worstEl.textContent = `${worstMover.symbol} (${sign}${this.formatWhole(worstMover.change)})`;
                     worstEl.className = 'today-stat-value negative';
                 }
 
@@ -22298,7 +22305,7 @@ window.renderTrueExposure = function() {
     const el = document.getElementById('total-dividends'), lb = document.getElementById('total-dividends-label');
     const f = tr.elements || {}, v = window.divTTMFor(f.platformFilter ? f.platformFilter.value : 'All Platforms', f.assetTypeFilter ? f.assetTypeFilter.value : 'all');
     const shown = v != null ? v : d.ttm;
-    if (el) el.textContent = tr.formatCurrency ? tr.formatCurrency(shown) : money(shown);
+    if (el) el.textContent = tr.formatWhole ? tr.formatWhole(shown) : money(shown);
     if (lb) lb.textContent = 'Dividends (12 mo)';
   };
   window.addEventListener('load', () => setTimeout(async () => {
