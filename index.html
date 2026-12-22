@@ -27181,6 +27181,7 @@ body.privacy-mode .kg-money { filter:blur(5px); user-select:none; }
     FXAIX: [{ ex: '2026-04-10', amt: 0.668, nav: 236.87 }, { ex: '2026-07-10', amt: 0.695, nav: 263.26 },
             { ex: '2026-10-02', amt: 0.713, nav: 268.32 }, { ex: '2026-12-18', amt: 0.841, nav: 253.47 }]
   };
+  const PAYS = { FSELX: [4, 12], FXAIX: [4, 7, 10, 12] };   // months these funds pay (Fidelity)
   const yh = {};          // sym -> { at, events, days:[{d,c}] }
   let suspects = [];
   const mergeDist = (...lists) => {
@@ -27208,15 +27209,17 @@ body.privacy-mode .kg-money { filter:blur(5px); user-select:none; }
         yh[s] = { at: Date.now(), events: eventsOf(r), days: (r.timestamp || []).map((t, i) => ({ d: etDay(t * 1000), c: c[i] })).filter(p => p.c > 0) };
       } catch (e) { console.warn('[FundDist]', s, e); }
     }));
-    try { const r = await chart('QQQ', 'interval=1d&range=3mo'), c = r.indicators.quote[0].close; q = {}; let prev = null;
-      (r.timestamp || []).forEach((t, i) => { if (c[i] > 0) { if (prev) q[etDay(t * 1000)] = (c[i] / prev - 1) * 100; prev = c[i]; } }); } catch (e) {}
+    // the weaker of Nasdaq 100 and chip stocks each day, so a sector sell-off isn't taken for a distribution
+    for (const b of ['QQQ', 'SOXX']) try { const r = await chart(b, 'interval=1d&range=3mo'), c = r.indicators.quote[0].close; q = q || {}; let prev = null;
+      (r.timestamp || []).forEach((t, i) => { if (c[i] > 0) { if (prev) { const k = etDay(t * 1000), m = (c[i] / prev - 1) * 100; q[k] = q[k] == null ? m : Math.min(q[k], m); } prev = c[i]; } }); } catch (e) {}
     // A fund that falls 5%+ while the Nasdaq did not = probably an unlisted distribution
     suspects = [];
     if (q) funds.forEach(f => {
       const s = String(f.symbol).toUpperCase(), days = (yh[s] && yh[s].days) || [];
       for (let i = 1; i < days.length; i++) {
         const mv = (days[i].c / days[i - 1].c - 1) * 100, mk = q[days[i].d];
-        if (mv <= -5 && mk != null && mv - mk < -5 && Date.now() - noon(days[i].d) < 30 * DAY
+        const months = PAYS[s];
+        if (mv <= -5 && mk != null && mv - mk < -5 && (!months || months.includes(+days[i].d.slice(5, 7))) && Date.now() - noon(days[i].d) < 30 * DAY
             && !distList(s).some(x => daysApart(x.ex, days[i].d) <= 5) && !((P.notDist || []).includes(s + days[i].d)))
           suspects.push({ sym: s, ex: days[i].d, mv, nav: days[i].c });
       }
