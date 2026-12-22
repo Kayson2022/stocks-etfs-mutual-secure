@@ -25784,8 +25784,10 @@ function holdings(accounts) {
     // A price entered before the previous trading session is old: its change is not "today's" (2026-12-22)
     const day = stamp ? window.etDateKey(new Date(stamp)) : null;
     const stale = !isCash && !!day && day < window.previousSessionKey();
-    out.push({ symbol, accountType, platform, name: meta[k].name, shares, cost, price, prev, stamp, isCash, stale, day,
-               value: shares * price, today: prev && !stale ? shares * (price - prev) : 0 });
+    let est = null; const realPrice = price;
+    if (stale && window.K401Est) { est = window.K401Est.get(symbol, accountType, stamp); if (est) { price = price * est.k; prev = price / (1 + est.d); } }
+    out.push({ symbol, accountType, platform, name: meta[k].name, shares, cost, price, prev, stamp, isCash, stale, day, est, realPrice,
+               value: shares * price, today: prev && (!stale || est) ? shares * (price - prev) : 0 });
   });
   return out;
 }
@@ -25796,7 +25798,7 @@ function summary() {
     const value = h.reduce((s, x) => s + x.value, 0), cost = h.reduce((s, x) => s + x.cost, 0), today = h.reduce((s, x) => s + x.today, 0);
     const adjAmt = adj.filter(x => x.accountType === a).reduce((s, x) => s + (+x.amount || 0), 0);
     const old = h.filter(x => x.stale).map(x => x.day).sort();
-    res[a] = { staleAsOf: old[0] || null, allStale: old.length > 0 && old.length === h.filter(x => !x.isCash).length, holdings: h, value, cost, today, adj: adjAmt, trueCost: cost - adjAmt };
+    res[a] = { estimated: h.some(x => x.est), staleAsOf: old[0] || null, allStale: old.length > 0 && old.length === h.filter(x => !x.isCash).length, holdings: h, value, cost, today, adj: adjAmt, trueCost: cost - adjAmt };
   });
   return res;
 }
@@ -25847,7 +25849,7 @@ function render() {
         <div style="font-size:0.78rem;color:var(--text-secondary);">${x.holdings.length} fund${x.holdings.length === 1 ? '' : 's'}</div></div>
       <div class="rt-grid">
         <div><div class="rt-lbl">Value</div><div class="rt-big">${money(x.value)}</div></div>
-        <div><div class="rt-lbl">Today</div><div class="rt-val" style="color:${col(x.today)}">${x.today ? (x.today > 0 ? '+' : '') + money(x.today) : '—'}</div>${x.staleAsOf ? `<div class="rt-sub" style="color:var(--rt-old,#b45309);font-weight:700;">${x.allStale ? 'Old prices' : 'Some old prices'}: ${new Date(x.staleAsOf + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>` : ''}</div>
+        <div><div class="rt-lbl">Today</div><div class="rt-val" style="color:${col(x.today)}">${x.today ? (x.today > 0 ? '+' : '') + money(x.today) : '—'}</div>${x.staleAsOf ? `<div class="rt-sub" style="color:var(--rt-old,#b45309);font-weight:700;">${x.estimated ? 'Estimated. Last real prices' : x.allStale ? 'Old prices' : 'Some old prices'}: ${new Date(x.staleAsOf + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>` : ''}</div>
         <div><div class="rt-lbl">Cost (Fidelity)</div><div class="rt-val">${money(x.cost)}</div></div>
         <div><div class="rt-lbl">Gain</div><div class="rt-val" style="color:${col(gl)}">${(gl >= 0 ? '+' : '') + money(gl)} (${pct(glp)})</div></div>
       </div>
@@ -25859,13 +25861,13 @@ function render() {
           const g = h.value - h.cost, gp = h.cost ? g / h.cost * 100 : 0;
           const when = h.stamp ? new Date(h.stamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
           return `<tr><td><b>${esc(h.symbol)}</b></td><td class="r">${h.shares.toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
-            <td class="r">${money(h.price)}${when ? `<div class="rt-sub"${h.stale ? ' style="color:var(--rt-old,#b45309);font-weight:700;"' : ''}>${h.stale ? 'Old · ' : ''}${when}</div>` : ''}</td><td class="r">${money(h.value)}</td><td class="r">${money(h.cost)}</td>
+            <td class="r">${money(h.price)}${when ? `<div class="rt-sub"${h.stale ? ' style="color:var(--rt-old,#b45309);font-weight:700;"' : ''}>${h.est ? `Est. from ${esc(h.est.label)}<br>Real ${money(h.realPrice)} · ` : h.stale ? 'Old · ' : ''}${when}</div>` : ''}</td><td class="r">${money(h.value)}</td><td class="r">${money(h.cost)}</td>
             <td class="r" style="color:${col(g)}">${(g >= 0 ? '+' : '') + money(g)}<div class="rt-sub">${pct(gp)}</div></td>
             <td class="r">${x.value ? (h.value / x.value * 100).toFixed(1) + '%' : '—'}</td></tr>`;
         }).join('')}</tbody></table></div></div>`;
   }).join('');
   const tot = ACCOUNTS.reduce((a, k) => a + s[k].value, 0);
-  box.innerHTML = (cards || `<div class="rt-card" style="padding:22px;color:var(--text-secondary);">No 401(k) or 529 holdings found in your 401k app.</div>`) +
+  box.innerHTML = (cards && window.K401Est ? window.K401Est.controlsHTML() : '') + (cards || `<div class="rt-card" style="padding:22px;color:var(--text-secondary);">No 401(k) or 529 holdings found in your 401k app.</div>`) +
     `<div class="rt-foot" style="font-size:0.78rem;color:var(--text-secondary);margin-top:6px;">Retirement total ${money(tot)} — <b>not</b> included in this app's Combined Total, P/L or allocation.
      To update these numbers, use the <a href="${APP_URL}" target="_blank" rel="noopener">401k app</a>; this tab refreshes automatically.</div>`;
 }
@@ -25891,6 +25893,7 @@ window.k401Connect = async () => {
 };
 window.k401Disconnect = async () => { if (confirm('Disconnect the 401k app from this app? (Nothing is deleted anywhere.)')) await signOut(auth); };
 window.k401RenderTab = render;
+window.k401Refresh = () => { publish(); render(); };
 // ── 🔍 pop-ups for the summary ──
 function popup(title, html, w) {
   let ov = document.getElementById('sumPopup');
@@ -27110,6 +27113,17 @@ button.kg-box:focus-visible { outline:2px solid var(--accent-primary,#0ea5e9); o
 .kg-bv { font-size:1.05rem; font-weight:800; font-variant-numeric:tabular-nums; }
 .kg-bs { font-size:0.72rem; line-height:1.4; color:var(--k-muted, var(--text-secondary)); }
 .kg-box[aria-pressed="false"] { border-style:dashed; background:transparent; } .kg-box[aria-pressed="false"] .kg-bv { font-weight:500; text-decoration:line-through; }
+.kg-news { display:block; margin-top:3px; color:var(--accent-primary-text, #0369a1); text-decoration:underline; text-underline-offset:2px; font-weight:600; overflow-wrap:anywhere; }
+body.dark-mode .kg-news { color:#7dd3fc; } .kg-news .kg-sub { font-weight:400; }
+/* net worth chart (series colors: validated pair, light / dark) */
+#kNW { --c1:#257de0; --c2:#f47230; margin-top:14px; border-top:1px solid var(--k-border, var(--border-color)); padding-top:12px; position:relative; }
+body.dark-mode #kNW { --c1:#338ced; --c2:#e76624; }
+#kNW svg { display:block; width:100%; height:230px; touch-action:pan-y; } #kNW text { fill:var(--k-muted, var(--text-secondary)); font-size:11px; font-variant-numeric:tabular-nums; }
+#kNW .gl { stroke:var(--k-border, var(--border-color)); stroke-width:1; } #kNW .ln { fill:none; stroke-width:2; stroke-linejoin:round; }
+#kNW .leg { display:flex; flex-wrap:wrap; gap:14px; font-size:0.78rem; margin:8px 0 4px; } #kNW .leg i { display:inline-block; width:14px; height:3px; border-radius:2px; vertical-align:middle; margin-right:6px; }
+#kNW .tip { position:absolute; pointer-events:none; background:var(--k-surface, var(--bg-secondary)); border:1px solid var(--k-border, var(--border-color)); border-radius:8px; padding:6px 10px; font-size:0.78rem; line-height:1.5; box-shadow:0 4px 14px rgba(0,0,0,.18); white-space:nowrap; z-index:2; }
+#kNW table { border-collapse:collapse; font-size:0.78rem; margin-top:6px; } #kNW td, #kNW th { padding:3px 14px 3px 0; text-align:right; font-variant-numeric:tabular-nums; } #kNW td:first-child, #kNW th:first-child { text-align:left; }
+body.privacy-mode #kNW svg text, body.privacy-mode #kNW td + td, body.privacy-mode #kNW .tip { filter:blur(5px); user-select:none; }
 /* 3. pinned tools */
 #kPinRow { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 10px; }
 /* 4. dialogs */
@@ -27362,7 +27376,22 @@ button.kg-box:focus-visible { outline:2px solid var(--accent-primary,#0ea5e9); o
   let why = {}, whyAt = 0, whyBusy = false;
   const moveOf = it => { let d = it.changePercent; if (d == null) d = it.percentChange; if (d == null && it.change != null && it.previousClose) d = it.change / it.previousClose * 100;
     return window.fundNavIsStale && window.fundNavIsStale(it) ? 0 : (+d || 0); };
-  const dayMove = r => { const c = r.indicators.quote[0].close.filter(v => v > 0); return c.length > 1 ? (c[c.length - 1] / c[c.length - 2] - 1) * 100 : null; };
+  // move on the session being explained (Bitcoin trades around the clock, so its days are UTC)
+  const dayMove = (r, sess, utc) => { const c = r.indicators.quote[0].close, a = (r.timestamp || []).map((t, i) => ({ d: utc ? new Date(t * 1000).toISOString().slice(0, 10) : etDay(t * 1000), c: c[i] })).filter(x => x.c > 0);
+    const i = a.findIndex(x => x.d === sess); return i > 0 ? (a[i].c / a[i - 1].c - 1) * 100 : null; };
+  // Newest headlines about this symbol (Yahoo Finance), the ones that talk about a price move first
+  async function newsFor(it) {
+    const sym = String(it.symbol).toUpperCase();
+    const r = await fetch(window.YQ('https://query1.finance.yahoo.com/v1/finance/search?q=' + encodeURIComponent(sym) + '&newsCount=10&quotesCount=0'), { cache: 'no-store' });
+    if (!r.ok) return [];
+    const first = String(it.name || '').split(/[\s,.]+/)[0].toLowerCase(), now = Date.now();
+    return ((await r.json()).news || []).map(n => {
+      const t = String(n.title || ''), low = t.toLowerCase(), at = (+n.providerPublishTime || 0) * 1000, named = new RegExp('\\b' + sym.replace(/[^A-Z0-9]/g, '.') + '\\b').test(t) || (first.length > 3 && low.includes(first));
+      const moves = /\b(why|sinks?|falls?|fell|drops?|down|slides?|slips?|tumbles?|plunges?|downgrades?d?|upgrades?d?|jumps?|soars?|surges?|rall(y|ies)|climbs?|up|gains?|earnings)\b/.test(low);
+      return { t, u: String(n.link || ''), p: String(n.publisher || ''), at, ok: named || (n.relatedTickers || []).length <= 5 && (n.relatedTickers || []).includes(sym), score: (named ? 3 : 0) + (moves ? 2 : 0) - (now - at) / DAY };
+    }).filter(n => n.ok && /^https:\/\//.test(n.u) && n.t && now - n.at < 3 * DAY).sort((a, b) => b.score - a.score).slice(0, 2);
+  }
+  const newsHTML = l => (l || []).map(n => `<a class="kg-news" href="${esc(n.u)}" target="_blank" rel="noopener noreferrer">${esc(n.t)} <span class="kg-sub">${esc(n.p)}, ${dLabel(etDay(n.at))}</span></a>`).join('');
   function reason(it, mv, ctx) {
     const sym = String(it.symbol).toUpperCase(), out = [], sess = ctx.sess;
     const dist = (window.isMutualFundItem && window.isMutualFundItem(it) ? distList(sym) : ctx.events[sym] || []).find(x => x.ex === sess);
@@ -27377,21 +27406,22 @@ button.kg-box:focus-visible { outline:2px solid var(--accent-primary,#0ea5e9); o
       const m = ctx.mk[b];
       if (out.length < 2 && re.test(sym) && m != null && m * mv > 0 && Math.abs(m) >= 0.75 && Math.abs(m) >= Math.abs(mv) * 0.25) out.push(L(`${nm} moved ${pct(m)} the same day`, `${nm} cũng ${pct(m)} cùng ngày`));
     });
-    return out.length ? L('Likely: ', 'Có thể do: ') + out.join('; ') + '.' : L('No distribution, split, earnings or market move explains it. Check the news.', 'Không thấy do chia tiền, split, earnings hay thị trường. Nên xem tin tức.');
+    return out.length ? L('Likely: ', 'Có thể do: ') + out.join('; ') + '.' : L('No distribution, split, earnings or market move explains it.', 'Không thấy do chia tiền, split, earnings hay thị trường.');
   }
   async function refreshWhy() {
     if (whyBusy || !T() || window._demoModeActive || Date.now() - whyAt < 3e5) return;
     const big = items().filter(it => sharesOf(it) > 0.0001 && Math.abs(moveOf(it)) >= 4).sort((a, b) => Math.abs(moveOf(b)) - Math.abs(moveOf(a))).slice(0, 15);
     whyBusy = true;
     try {
-      const ctx = { sess: window.currentSessionKey(), events: {}, splits: {}, mk: {}, er: null };
+      const ctx = { sess: window.currentSessionKey(), events: {}, splits: {}, mk: {}, er: null, news: {} };
       try { ctx.er = window.getErCache && window.getErCache(); } catch (e) {}
       if (big.length) await Promise.all([
-        ...['QQQ', 'SOXX', 'BTC-USD'].map(async s => { try { ctx.mk[s] = dayMove(await chart(s, 'interval=1d&range=5d')); } catch (e) {} }),
+        ...['QQQ', 'SOXX', 'BTC-USD'].map(async s => { try { ctx.mk[s] = dayMove(await chart(s, 'interval=1d&range=5d'), ctx.sess, s === 'BTC-USD'); } catch (e) {} }),
+        ...big.map(async it => { try { ctx.news[String(it.symbol).toUpperCase()] = await newsFor(it); } catch (e) {} }),
         ...big.map(async it => { const s = String(it.symbol).toUpperCase(); try { const r = await chart(s, 'interval=1d&range=5d'); ctx.events[s] = eventsOf(r);
           const sp = Object.values((r.events && r.events.splits) || {}).find(e => etDay(e.date * 1000) === ctx.sess); if (sp) ctx.splits[s] = sp.splitRatio || (sp.numerator + ':' + sp.denominator); } catch (e) {} })
       ]);
-      why = {}; big.forEach(it => { const mv = moveOf(it); why[String(it.symbol).toUpperCase()] = { mv, text: reason(it, mv, ctx) }; });
+      why = {}; big.forEach(it => { const mv = moveOf(it); const S = String(it.symbol).toUpperCase(); why[S] = { mv, text: reason(it, mv, ctx), news: ctx.news[S] || [] }; });
       whyAt = Date.now();
     } finally { whyBusy = false; }
     paintWhy(document); render();
@@ -27405,8 +27435,106 @@ button.kg-box:focus-visible { outline:2px solid var(--accent-primary,#0ea5e9); o
       if (!w) { if (el) el.remove(); return; }
       if (!el) { el = document.createElement('div'); el.className = 'kg-why'; el.setAttribute('data-no-i18n', '');
         const a = c.querySelector('.k-pricerow') || c.querySelector('.stock-change'); if (!a) return; a.parentNode.insertBefore(el, a.nextSibling); }
-      const t = L('Why? ', 'Vì sao? ') + w.text; if (el.textContent !== t) el.textContent = t;
+      const t = esc(L('Why? ', 'Vì sao? ') + w.text) + newsHTML(w.news); if (el._h !== t) { el._h = t; el.innerHTML = t; el.onclick = e => { if (e.target.closest('a')) e.stopPropagation(); }; }
     });
+  }
+
+  /* ═══ 401(k) / 529 estimates ═══
+     Dell's 401(k) funds and the 529 have no public quote. Between real prices (Fidelity Positions file,
+     imported in the 401k app) the last real price is moved by an index with similar holdings.
+     Nothing is written to the 401k app. */
+  const EST = { 'US LARGE CAP EQUITY FUND': 'SPY', 'EQUITY INDEX FUND': 'SPY', 'SM MIDCAP CORE INDEX': 'VXF', 'US SMALL/MID CAP EQ': 'VXF' };
+  const ENAME = { SPY: 'S&P 500', VXF: L('small/mid caps', 'cổ phiếu vừa và nhỏ') };
+  const eser = {}; let estAt = 0;
+  const lastOnOrBefore = (a, d) => { for (let i = a.length - 1; i >= 0; i--) if (a[i].d <= d) return i; return -1; };
+  async function refreshEst() {
+    if (Date.now() - estAt < 5e5) return;
+    await Promise.all(['SPY', 'VXF', 'AGG'].map(async s => { try {
+      const r = await chart(s, 'interval=1d&range=6mo'), c = r.indicators.adjclose[0].adjclose, a = (r.timestamp || []).map((t, i) => ({ d: etDay(t * 1000), c: c[i] })).filter(x => x.c > 0);
+      if (a.length > 1) { eser[s] = a; estAt = Date.now(); } } catch (e) { console.warn('[Estimate]', s, e); } }));
+    if (window.k401Refresh) window.k401Refresh();
+  }
+  window.K401Est = {
+    on: () => P.est401 !== false,
+    get(symbol, accountType, stamp) {
+      if (!this.on() || !stamp) return null;
+      let mix;
+      if (accountType === '529 College Saving') { if (P.mix529 == null || P.mix529 === '') return null; const w = +P.mix529 / 100; mix = [['SPY', w], ['AGG', 1 - w]].filter(x => x[1] > 0); }
+      else if (EST[symbol]) mix = [[EST[symbol], 1]]; else return null;
+      // a fund's NAV comes out about 6 PM ET: earlier that day the price on file is the previous session's
+      const et = new Date(new Date(stamp).toLocaleString('en-US', { timeZone: 'America/New_York' })), day = etDay(stamp);
+      const lim = et.getHours() >= 18 ? day : etDay(noon(day) - DAY), sess = window.currentSessionKey();
+      let k = 0, d = 0;
+      for (const [s, w] of mix) {
+        const a = eser[s]; if (!a) return null;
+        const i = lastOnOrBefore(a, lim), j = lastOnOrBefore(a, sess); if (i < 0 || j <= i) return null;
+        k += w * a[j].c / a[i].c; if (a[j].d === sess) d += w * (a[j].c / a[j - 1].c - 1);
+      }
+      return { k, d, label: accountType === '529 College Saving' ? P.mix529 + '% ' + L('stocks', 'cổ phiếu') : ENAME[mix[0][0]] };
+    },
+    controlsHTML() {
+      const o = [['', L("Don't estimate", 'Không ước tính')], ['100', '100% stocks'], ['80', '80% stocks'], ['60', '60% stocks'], ['40', '40% stocks'], ['20', '20% stocks']];
+      return `<div class="kg-chips" style="align-items:center;margin:0 0 12px;" data-no-i18n><button type="button" class="kg-btn" data-kest aria-pressed="${this.on()}">${L('Estimate between updates', 'Ước tính giữa các lần cập nhật')}: ${this.on() ? 'On' : 'Off'}</button>
+        <label class="kg-sub">529: <select class="kp-in" style="width:auto;font-size:0.85rem;padding:6px 8px;" data-kmix>${o.map(([v, n]) => `<option value="${v}"${String(P.mix529 == null ? '' : P.mix529) === v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+        <button type="button" class="kg-btn" data-khow>${L('How to load real prices', 'Cách lấy giá thật')}</button></div>`;
+    }
+  };
+  function openHow() {
+    dialog(`<div class="kg-head"><div class="kg-title">${L('Load real 401(k) and 529 prices', 'Lấy giá thật cho 401(k) và 529')}</div><button class="kg-btn" data-close>${L('Close', 'Đóng')}</button></div>
+      <ol style="line-height:1.7;padding-left:20px;font-size:0.9rem;"><li>${L('On Fidelity, open Portfolio, then Positions.', 'Trên Fidelity, mở Portfolio rồi Positions.')}</li><li>${L('Download the Positions file (CSV).', 'Tải file Positions (CSV).')}</li>
+      <li>${L('In the 401k app, choose Import Broker CSV and pick that file.', 'Trong 401k app, chọn Import Broker CSV rồi chọn file đó.')}</li></ol>
+      <p class="kg-sub">${L('All 401(k) and 529 prices update at once, and the estimate starts again from there.', 'Tất cả giá 401(k) và 529 cập nhật cùng lúc, và ước tính bắt đầu lại từ đó.')}</p>
+      <a class="kg-btn main" style="display:inline-block;margin-top:12px;text-decoration:none;" target="_blank" rel="noopener" href="https://kayson2022.github.io/livestocktracking.github.io/">${L('Open the 401k app', 'Mở 401k app')}</a>`);
+  }
+  document.addEventListener('change', e => { if (e.target.matches && e.target.matches('[data-kmix]')) { P.mix529 = e.target.value; if (window.k401Refresh) window.k401Refresh(); render(); pushProfile(); } });
+
+  /* ═══ Net worth history ═══ one small record per trading day in users/{uid}/networth/history */
+  let NH = null, nhAt = 0, nwOpen = lsGet('kNWOpen', false), nwRange = lsGet('kNWRange', '1Y');
+  const nhRef = () => { const h = window.__getFirebaseHandles && window.__getFirebaseHandles(); return h && h.db && h.userId ? [h, h.doc(h.db, 'users', h.userId, 'networth', 'history')] : null; };
+  async function pullNH() { const x = nhRef(); if (!x) return; try { const s = await x[0].getDoc(x[1]); NH = (s.exists() && s.data().days) || {}; } catch (e) { console.warn('[NetWorth] load failed', e); } }
+  async function recordNH() {
+    if (!NH || window._demoModeActive || !T() || !window._k401Link || !items().length) return;
+    const w = worth(), day = window.currentSessionKey(); if (!(w.v.brk > 0) || w.v.k401 == null) return;
+    const rec = { b: Math.round(w.v.brk), k: Math.round(w.v.k401), p: Math.round(w.v.p529 || 0), c: Math.round(w.v.cash || 0), e: w.est ? 1 : 0 }, old = NH[day];
+    if (old && ['b', 'k', 'p', 'c'].every(z => Math.abs(old[z] - rec[z]) < 50)) return;
+    if (old && Date.now() - nhAt < 9e5) return;
+    const x = nhRef(); if (!x) return;
+    NH[day] = rec; nhAt = Date.now(); lastHTML = '';
+    try { await x[0].setDoc(x[1], { days: { [day]: rec } }, { merge: true }); } catch (e) { console.warn('[NetWorth] save failed', e); }
+    render();
+  }
+  function nwSeries() {
+    const on = Object.assign({ brk: true, k401: true, p529: true, cash: true }, P.nw), days = { '1M': 31, '6M': 183, '1Y': 366 }[nwRange] || 1e5, from = etDay(Date.now() - days * DAY);
+    const brk = {}; ((T() && T().portfolioHistory) || []).forEach(h => { const d = String(h.date).slice(0, 10), v = +(h.value || h.totalValue); const wd = new Date(noon(d)).getUTCDay(); if (v > 0 && wd && wd !== 6 && d <= window.currentSessionKey()) brk[d] = v; });
+    const net = {}; Object.entries(NH || {}).forEach(([d, x]) => { net[d] = (on.brk ? x.b : 0) + (on.k401 ? x.k : 0) + (on.p529 ? x.p : 0) + (on.cash ? x.c : 0); if (x.b > 0) brk[d] = x.b; });
+    const all = [...new Set([...Object.keys(brk), ...Object.keys(net)])].filter(d => d >= from).sort();
+    return all.map(d => ({ d, b: brk[d] || null, n: net[d] || null, e: NH && NH[d] && NH[d].e }));
+  }
+  function drawNW() {
+    const box = $('kNW'); if (!box) return;
+    const D = nwSeries(), names = [['n', 'Net worth', 'var(--c1)'], ['b', 'Brokerage', 'var(--c2)']];
+    const ctl = `<div class="kg-chips" style="margin:0;">${['1M', '6M', '1Y', 'All'].map(x => `<button type="button" class="kg-btn${x === nwRange ? ' main' : ''}" data-knr="${x}" aria-pressed="${x === nwRange}">${x}</button>`).join('')}</div>
+      <div class="leg">${names.map(([, n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}</div>`;
+    if (D.length < 2) { box.innerHTML = ctl + `<p class="kg-sub">${L('Not enough days yet.', 'Chưa đủ ngày.')}</p>`; return; }
+    const W = Math.max(280, box.clientWidth), H = 230, l = 52, rt = 12, tp = 10, bt = 24, vals = D.flatMap(x => [x.b, x.n]).filter(v => v > 0);
+    let lo = Math.min(...vals), hi = Math.max(...vals); const raw = (hi - lo || hi * 0.1) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map(z => z * mag).find(z => z >= raw);
+    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step; if (hi === lo) hi += step;
+    const t0 = noon(D[0].d), t1 = noon(D[D.length - 1].d), X = d => l + (noon(d) - t0) / (t1 - t0) * (W - l - rt), Y = v => tp + (hi - v) / (hi - lo) * (H - tp - bt);
+    const fx = window._fxRate || 1, short = v => { v *= fx; const a = Math.abs(v); return a >= 1e6 ? (v / 1e6).toFixed(2).replace(/0$/, '') + 'M' : a >= 1e3 ? Math.round(v / 1e3) + 'K' : Math.round(v) + ''; };
+    let g = ''; for (let v = lo; v <= hi + step / 2; v += step) g += `<line class="gl" x1="${l}" x2="${W - rt}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end">${short(v)}</text>`;
+    const nt = Math.min(5, D.length), long = t1 - t0 > 200 * DAY; for (let i = 0; i < nt; i++) { const d = D[Math.round(i * (D.length - 1) / (nt - 1))].d; g += `<text x="${X(d)}" y="${H - 6}" text-anchor="${i ? i === nt - 1 ? 'end' : 'middle' : 'start'}">${new Date(noon(d)).toLocaleDateString(L('en-US', 'vi-VN'), long ? { month: 'short', year: '2-digit' } : { month: 'short', day: 'numeric' })}</text>`; }
+    names.slice().reverse().forEach(([k, , c]) => { const a = D.filter(x => x[k]); if (!a.length) return; const z = a[a.length - 1];
+      g += `<path class="ln" style="stroke:${c}" d="${a.map((x, i) => (i ? 'L' : 'M') + X(x.d).toFixed(1) + ' ' + Y(x[k]).toFixed(1)).join('')}"/><circle cx="${X(z.d)}" cy="${Y(z[k])}" r="4.5" style="fill:${c};stroke:var(--k-surface, var(--bg-secondary));stroke-width:2"/>`; });
+    const firstN = D.find(x => x.n), rows = D.slice(-15).reverse();
+    box.innerHTML = ctl + `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Net worth and brokerage over time">${g}<line id="kNWx" y1="${tp}" y2="${H - bt}" style="stroke:var(--k-muted, var(--text-secondary));stroke-width:1" visibility="hidden"/></svg><div class="tip" hidden></div>
+      <p class="kg-sub">${firstN ? L('Net worth is recorded from ', 'Net worth được ghi từ ngày ') + dLabel(Object.keys(NH).sort()[0]) + L(', one point per trading day. Brokerage uses the history this app already had.', ', mỗi ngày giao dịch một điểm. Brokerage dùng lịch sử app đã có sẵn.') : L('Net worth starts recording once the 401k app is connected.', 'Net worth bắt đầu ghi khi kết nối 401k app.')}</p>
+      <details><summary class="kg-sub" style="cursor:pointer;">${L('Last 15 days as a table', '15 ngày gần nhất dạng bảng')}</summary><table><tr><th>${L('Date', 'Ngày')}</th><th>Net worth</th><th>Brokerage</th></tr>${rows.map(x => `<tr><td>${dLabel(x.d)}</td><td>${x.n ? money0(x.n) + (x.e ? ' (est.)' : '') : '—'}</td><td>${x.b ? money0(x.b) : '—'}</td></tr>`).join('')}</table></details>`;
+    const svg = box.querySelector('svg'), tip = box.querySelector('.tip'), cr = $('kNWx');
+    svg.onpointermove = e => { const R = svg.getBoundingClientRect(), px = (e.clientX - R.left) / R.width * W; let b = D[0]; D.forEach(x => { if (Math.abs(X(x.d) - px) < Math.abs(X(b.d) - px)) b = x; });
+      cr.setAttribute('x1', X(b.d)); cr.setAttribute('x2', X(b.d)); cr.setAttribute('visibility', 'visible'); tip.hidden = false;
+      tip.innerHTML = `<b>${new Date(noon(b.d)).toLocaleDateString(L('en-US', 'vi-VN'), { month: 'short', day: 'numeric', year: 'numeric' })}</b>` + names.map(([k, n]) => b[k] ? `<br>${n}: ${money0(b[k])}${k === 'n' && b.e ? ' (est.)' : ''}` : '').join('');
+      const lx = X(b.d) / W * R.width; tip.style.top = (R.top - box.getBoundingClientRect().top + 8) + 'px'; tip.style.left = (lx > R.width / 2 ? lx - tip.offsetWidth - 10 : lx + 10) + 'px'; };
+    svg.onpointerleave = () => { tip.hidden = true; cr.setAttribute('visibility', 'hidden'); };
   }
 
   /* ═══ At a glance ═══ */
@@ -27420,7 +27548,8 @@ button.kg-box:focus-visible { outline:2px solid var(--accent-primary,#0ea5e9); o
     let total = 0, today = 0; PARTS.forEach(([key]) => { if (on[key] && v[key] != null) { total += v[key]; today += d[key]; } });
     // ETFs alone: already inside Brokerage, so shown but never added to the total
     const el = (t.stocks || []).concat(t.mutualFunds || []).filter(it => window.classifyAsset(it, t) === 'etf'), em = t.calculateSummaryMetrics(el);
-    return { v, on, total, today, s4, s5, etf: { n: em.activeCount, v: em.totalCurrentValue, d: em.totalPLToday } };
+    const est = !!((on.k401 && s4 && s4.estimated) || (on.p529 && s5 && s5.estimated));
+    return { v, on, total, today, s4, s5, est, etf: { n: em.activeCount, v: em.totalCurrentValue, d: em.totalPLToday } };
   }
   let showAll = false;
   function attention(w) {
@@ -27429,8 +27558,10 @@ button.kg-box:focus-visible { outline:2px solid var(--accent-primary,#0ea5e9); o
       acts: `<button type="button" class="kg-btn main" data-kd="${esc(f.id)}|${x.ex}|${esc(h.platform)}">${L('Reinvested or cash?', 'Reinvest hay cash?')}</button>` }));
     suspects.forEach(s => out.push({ html: L(`<b>${esc(s.sym)}</b> fell ${s.mv.toFixed(1)}% on ${dLabel(s.ex)} while the market did not. It may have paid a distribution.`, `<b>${esc(s.sym)}</b> giảm ${Math.abs(s.mv).toFixed(1)}% ngày ${dLabel(s.ex)} mà thị trường không giảm theo. Có thể quỹ đã chia tiền.`),
       acts: `<button type="button" class="kg-btn" data-kda="${esc(s.sym)}|${s.ex}|${s.nav}">${L('Add amount', 'Nhập số tiền')}</button><button type="button" class="kg-btn" data-kdn="${esc(s.sym)}${s.ex}">${L('Not a distribution', 'Không phải')}</button>` }));
-    Object.entries(why).filter(([, m]) => m.mv <= -4).sort((a, b) => a[1].mv - b[1].mv).slice(0, 4).forEach(([s, m]) => out.push({ html: `<b>${esc(s)}</b> <span class="kg-neg">${pct(m.mv)}</span> ${esc(m.text)}` }));
-    [[w.s4, '401(k)'], [w.s5, '529']].forEach(([s, nm]) => { if (s && s.staleAsOf) out.push({ html: L(`<b>${nm}</b> prices are from ${dLabel(s.staleAsOf)}. Update them in the 401k app.`, `Giá <b>${nm}</b> là của ngày ${dLabel(s.staleAsOf)}. Cập nhật trong 401k app.`) }); });
+    Object.entries(why).filter(([, m]) => m.mv <= -4).sort((a, b) => a[1].mv - b[1].mv).slice(0, 4).forEach(([s, m]) => out.push({ html: `<b>${esc(s)}</b> <span class="kg-neg">${pct(m.mv)}</span> ${esc(m.text)}${newsHTML(m.news)}` }));
+    [[w.s4, '401(k)'], [w.s5, '529']].forEach(([s, nm]) => { if (!s || !s.staleAsOf || (s.estimated && daysApart(s.staleAsOf, etDay(Date.now())) <= 7)) return;
+      out.push({ html: s.estimated ? L(`<b>${nm}</b> is estimated. The last real prices are from ${dLabel(s.staleAsOf)}.`, `<b>${nm}</b> đang là số ước tính. Giá thật gần nhất là ngày ${dLabel(s.staleAsOf)}.`) : L(`<b>${nm}</b> prices are from ${dLabel(s.staleAsOf)}.`, `Giá <b>${nm}</b> là của ngày ${dLabel(s.staleAsOf)}.`),
+        acts: `<button type="button" class="kg-btn" data-khow>${L('Load real prices', 'Lấy giá thật')}</button>` }); });
     try {
       const er = (window.getErCache && window.getErCache()) || {}, today = etDay(Date.now());
       const soon = [...new Set(items().filter(it => sharesOf(it) > 0.0001).map(it => String(it.symbol).toUpperCase()))].filter(s => er[s] && er[s] >= today && noon(er[s]) - noon(today) <= 7 * DAY).sort((a, b) => er[a] < er[b] ? -1 : 1);
@@ -27449,15 +27580,15 @@ button.kg-box:focus-visible { outline:2px solid var(--accent-primary,#0ea5e9); o
     const w = worth(), att = attention(w), closed = !!lsGet('kGlanceClosed', false), shown = showAll ? att : att.slice(0, 3);
     const off = PARTS.filter(([k]) => w.v[k] == null).length > 0;
     const html = `<div class="kg-head"><div class="kg-title">${L('At a glance', 'Tóm tắt')}${closed ? ` <span class="kg-sub">${M0(w.total)} · ${att.length} ${L('to check', 'việc cần xem')}</span>` : ''}</div>
-      <button type="button" class="kg-btn" data-kclose aria-expanded="${!closed}">${closed ? L('Show', 'Mở') : L('Hide', 'Thu gọn')}</button></div>` + (closed ? '' :
+      <div class="kg-chips" style="margin:0;">${closed ? '' : `<button type="button" class="kg-btn" data-knwc aria-expanded="${!!nwOpen}">${L('Net worth chart', 'Biểu đồ Net worth')}</button>`}<button type="button" class="kg-btn" data-kclose aria-expanded="${!closed}">${closed ? L('Show', 'Mở') : L('Hide', 'Thu gọn')}</button></div></div>` + (closed ? '' :
       `<div class="kg-body"><div><div class="kg-lbl">Net worth</div><div class="kg-big">${M0(w.total)}</div><div class="kg-sub">${signed0(w.today)} ${L('today', 'hôm nay')}</div>
-        <div class="kg-boxes">${PARTS.map(([k, en, vi]) => w.v[k] == null ? '' : `<button type="button" class="kg-box" data-knw="${k}" aria-pressed="${!!w.on[k]}"><span class="kg-bl">${L(en, vi)}</span><span class="kg-bv">${M0(w.v[k])}</span>${w.on[k] ? '' : `<span class="kg-bs">${L('Not counted', 'Không tính')}</span>`}</button>`).join('')}
+        <div class="kg-boxes">${PARTS.map(([k, en, vi]) => w.v[k] == null ? '' : `<button type="button" class="kg-box" data-knw="${k}" aria-pressed="${!!w.on[k]}"><span class="kg-bl">${L(en, vi)}</span><span class="kg-bv">${M0(w.v[k])}</span>${w.on[k] ? ((k === 'k401' && w.s4 && w.s4.estimated) || (k === 'p529' && w.s5 && w.s5.estimated) ? `<span class="kg-bs">${L('Estimated', 'Ước tính')}</span>` : '') : `<span class="kg-bs">${L('Not counted', 'Không tính')}</span>`}</button>`).join('')}
         ${w.etf.n ? `<div class="kg-box info"><span class="kg-bl">ETFs</span><span class="kg-bv">${M0(w.etf.v)}</span><span class="kg-bs">${signed0(w.etf.d)} ${L('today', 'hôm nay')}<br>${L('part of Brokerage', 'nằm trong Brokerage')}</span></div>` : ''}</div>
         ${off ? `<div class="kg-sub" style="margin-top:8px;">${L('Connect the 401k app (401(k) & 529 tab) to add 401(k), 529 and cash.', 'Kết nối 401k app (tab 401(k) & 529) để cộng 401(k), 529 và cash.')}</div>` : ''}</div>
       <div><div class="kg-lbl">${L('Needs attention', 'Cần chú ý')}${att.length ? ' (' + att.length + ')' : ''}</div>
         ${att.length ? `<ul class="kg-att">${shown.map(a => `<li><span class="kg-t">${a.html}</span>${a.acts ? `<div class="kg-acts">${a.acts}</div>` : ''}</li>`).join('')}</ul>` : `<p class="kg-sub">${L('Nothing right now.', 'Hiện không có gì.')}</p>`}
-        ${att.length > 3 ? `<button type="button" class="kg-btn" data-kall>${showAll ? L('Show fewer', 'Xem ít hơn') : L('Show all', 'Xem hết') + ' (' + att.length + ')'}</button>` : ''}</div></div>`);
-    if (html !== lastHTML || !box.firstChild) { box.innerHTML = html; lastHTML = html; }
+        ${att.length > 3 ? `<button type="button" class="kg-btn" data-kall>${showAll ? L('Show fewer', 'Xem ít hơn') : L('Show all', 'Xem hết') + ' (' + att.length + ')'}</button>` : ''}</div></div>${nwOpen ? '<div id="kNW"></div>' : ''}`);
+    if (html !== lastHTML || !box.firstChild) { box.innerHTML = html; lastHTML = html; if (nwOpen && !closed) drawNW(); }
     coastLine(w);
   }
   // Coast FIRE box: keep it as it is, add one line with the 401(k) counted when it isn't included
@@ -27471,7 +27602,7 @@ button.kg-box:focus-visible { outline:2px solid var(--accent-primary,#0ea5e9); o
     el.textContent = L('With your 401(k): ', 'Tính cả 401(k): ') + ((w.v.brk + w.v.k401) / (g / Math.pow(1 + r, y)) * 100).toFixed(0) + '%';
   }
   document.addEventListener('click', async e => {
-    const b = e.target.closest && e.target.closest('[data-kd],[data-kda],[data-kdn],[data-kprof],[data-knw],[data-kclose],[data-kall]'); if (!b) return;
+    const b = e.target.closest && e.target.closest('[data-kd],[data-kda],[data-kdn],[data-kprof],[data-knw],[data-kclose],[data-kall],[data-khow],[data-kest],[data-knwc],[data-knr]'); if (!b) return;
     const D = b.dataset;
     if (D.kd != null) { const [id, ex, ...pl] = D.kd.split('|'); openDist(id, ex, pl.join('|')); }
     else if (D.kda != null) { const [s, ex, nav] = D.kda.split('|'); openAddDist(s, ex, nav); }
@@ -27479,6 +27610,10 @@ button.kg-box:focus-visible { outline:2px solid var(--accent-primary,#0ea5e9); o
     else if (D.kprof != null) openProfile();
     else if (D.knw != null) { P.nw = Object.assign({ brk: true, k401: true, p529: true, cash: true }, P.nw); P.nw[D.knw] = !P.nw[D.knw]; render(); const n = document.querySelector('[data-knw="' + D.knw + '"]'); if (n) n.focus(); pushProfile(); }
     else if (D.kclose != null) { lsSet('kGlanceClosed', !lsGet('kGlanceClosed', false)); render(); }
+    else if (D.khow != null) openHow();
+    else if (D.kest != null) { P.est401 = P.est401 === false; if (window.k401Refresh) window.k401Refresh(); render(); pushProfile(); }
+    else if (D.knwc != null) { nwOpen = !nwOpen; lsSet('kNWOpen', nwOpen); render(); }
+    else if (D.knr != null) { nwRange = D.knr; lsSet('kNWRange', nwRange); drawNW(); }
     else if (D.kall != null) { showAll = !showAll; render(); }
   });
 
@@ -27629,11 +27764,13 @@ button.kg-box:focus-visible { outline:2px solid var(--accent-primary,#0ea5e9); o
     for (let i = 0; i < 600 && !(hook() && T().userId && items().length); i++) await new Promise(r => setTimeout(r, 500));
     if (!T() || !T().userId) return;
     await pullProfile(); renderPins(); applyProfile(); render();
+    await Promise.all([pullNH(), refreshEst()]); render(); setTimeout(recordNH, 15000);
+    window.addEventListener('resize', () => { clearTimeout(drawNW._t); drawNW._t = setTimeout(drawNW, 200); });
     await refreshDist(); render(); if (window.refreshFundTabWidgets) window.refreshFundTabWidgets();
     setTimeout(refreshWhy, 4000);
-    setInterval(() => { if (!document.hidden && T().userId) { refreshWhy(); refreshDist().then(render); } }, 6e5);
+    setInterval(() => { if (!document.hidden && T().userId) { refreshWhy(); refreshDist().then(render); refreshEst().then(recordNH); } }, 6e5);
   }
-  window.KGlance = { render, why: () => why }; window.KTools = { open: openPalette }; window.KProfile = { open: openProfile, apply: applyProfile };
+  window.KGlance = { render, why: () => why }; window.KNet = { record: recordNH, data: () => NH }; window.KTools = { open: openPalette }; window.KProfile = { open: openProfile, apply: applyProfile };
   if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
 })();
 </script>
@@ -27963,6 +28100,7 @@ Mutual funds price once a day: last close vs the close before¦Quỹ tương h�
 Expense Ratios¦Tỷ lệ phí
 Total return, distributions included¦Lợi nhuận tổng, đã tính các khoản chia
 Old prices¦Giá cũ
+Estimated. Last real prices¦Ước tính. Giá thật gần nhất
 Some old prices¦Một số giá cũ
 My Profile¦Hồ sơ của tôi
 <0.1% excellent 🟡 0.1–0.5% ok 🔴 >0.5% high¦<0.1% rất tốt 🟡 0.1–0.5% ổn 🔴 >0.5% cao
