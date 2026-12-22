@@ -4953,6 +4953,7 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
     <!-- Fund vs Benchmark Header -->
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
       <div style="font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--text-color,#e8f0fc);">📈 Fund vs Benchmark</div>
+      <div style="font-size:11px;color:var(--text-color-secondary);">Total return, distributions included</div>
     </div>
 
     <!-- Controls row -->
@@ -15132,6 +15133,7 @@ const container = this.elements.portfolioPerformanceContainer;
   box-shadow: 0 4px 16px rgba(0,0,0,0.12);
 }
 #sticky-mini-bar.visible { transform: translateY(0); }
+body.dark-mode { --rt-old:#fbbf24; }
 body.dark-mode #sticky-mini-bar { background: rgba(34,37,46,0.95); }
 .mini-bar-item { display:flex; flex-direction:column; align-items:center; }
 .mini-bar-label { font-size:0.62rem; color:var(--text-secondary); font-weight:600; text-transform:uppercase; letter-spacing:0.5px; }
@@ -22121,16 +22123,21 @@ window.renderTrueExposure = function() {
   const cache = () => { try { return JSON.parse(localStorage.getItem(CK) || '{}'); } catch (e) { return {}; } };
   const saveCache = c => { try { localStorage.setItem(CK, JSON.stringify(c)); } catch (e) {} };
 
+  // Fund distributions Yahoo doesn't list yet (2026-12-22)
+  const withExtra = (sym, d) => {
+    const add = window.FundDist ? window.FundDist.extra(String(sym).toUpperCase()).map(x => [Date.parse(x.ex + 'T14:30:00Z'), x.amt]).filter(x => !d.some(y => Math.abs(y[0] - x[0]) < 5 * DAY)) : [];
+    return add.length ? [...d, ...add].sort((a, b) => a[0] - b[0]) : d;
+  };
   async function history(sym, c) {
     const hit = c[sym];
-    if (hit && Date.now() - hit.t < DAY) return hit.d;
+    if (hit && Date.now() - hit.t < DAY) return withExtra(sym, hit.d);
     const url = window.YQ(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1mo&range=15y&events=div`);
     const r = await fetch(url, { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     const ev = j?.chart?.result?.[0]?.events?.dividends || {};
     const d = Object.values(ev).map(x => [x.date * 1000, +x.amount]).filter(x => x[1] > 0).sort((a, b) => a[0] - b[0]);
-    c[sym] = { t: Date.now(), d }; return d;
+    c[sym] = { t: Date.now(), d }; return withExtra(sym, d);
   }
 
   function sharesOn(txns, when, retirement) {
@@ -23942,13 +23949,13 @@ document.addEventListener('click', function(e) {
     const KNOWN_EXPENSE_RATIOS = {
         'VTSAX':0.0003,'VFIAX':0.0004,'VTIAX':0.0011,'VBTLX':0.0005,
         'FXAIX':0.00015,'FSKAX':0.00015,'FZROX':0,'FZILX':0,
-        'FSELX':0.0068,'FBALX':0.0047,'FPURX':0.0055,
+        'FSELX':0.0060,'FBALX':0.0047,'FPURX':0.0055,
         'SWPPX':0.0002,'SWTSX':0.0003,'SWLGX':0.00035,
     };
 
     const KNOWN_DISTRIBUTIONS = {
         'VTSAX':'Dec','VFIAX':'Dec','VTIAX':'Jun,Dec',
-        'FXAIX':'Mar,Jun,Sep,Dec','FSKAX':'Dec','FSELX':'Dec',
+        'FXAIX':'Apr,Jul,Oct,Dec','FSKAX':'Dec','FSELX':'Apr,Dec',
         'SWPPX':'Mar,Jun,Sep,Dec','VBTLX':'Monthly',
         'FBALX':'Mar,Jun,Sep,Dec','FPURX':'Jun,Dec',
     };
@@ -24147,7 +24154,7 @@ document.addEventListener('click', function(e) {
             : (range === '5d' ? { weekday: 'short', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric' }));
         const fetchHistory = async (sym) => {
             try {
-                const url = YQ(`https://query1.finance.yahoo.com/v8/finance/chart/${sym}?interval=${interval}&range=${range}`);
+                const url = YQ(`https://query1.finance.yahoo.com/v8/finance/chart/${sym}?interval=${interval}&range=${range}&events=div%7CcapitalGains`);
                 const r = await fetch(url, { cache:'no-store' });
                 if (!r.ok) return [];
                 const j = await r.json();
@@ -24155,6 +24162,8 @@ document.addEventListener('click', function(e) {
                 const closes = res?.indicators?.adjclose?.[0]?.adjclose || res?.indicators?.quote?.[0]?.close || [];
                 const pts = (res?.timestamp || []).map((ts,i) => ({ ts, date: fmtDate(ts), close: closes[i] }))
                     .filter(d => d.close != null);
+                // Total return: count fund distributions Yahoo hasn't adjusted for yet (it can be days late)
+                if (window.FundDist && window.isMutualFundItem({ symbol: sym })) window.FundDist.adjust(sym, pts, window.FundDist.eventsOf(res));
                 return rangeSel === '1d' ? pts.slice(-2) : pts;
             } catch(e) { console.warn('[Benchmark]', sym, e); return []; }
         };
@@ -24366,7 +24375,7 @@ document.addEventListener('click', function(e) {
                     <span style="font-weight:600;color:var(--text-color);">${sym}</span>
                     ${badge}
                 </div>
-                ${lastDivHtml}
+                ${window.FundDist ? window.FundDist.calendarHTML(f) : lastDivHtml}
             </div>`;
         }).join('');
     }
@@ -25764,8 +25773,11 @@ function holdings(accounts) {
     else if (pd && pd.manualPrices && pd.manualPrices[symbol]) { const m = pd.manualPrices[symbol]; price = +m.manualPrice; prev = m.manualPreviousClosePrice; stamp = m.manualPriceEntryTimestamp; }
     const isCash = /cash|money\s*market/i.test(meta[k].type || '') || /^(SPAXX|FDRXX|FZFXX|SPRXX|FCASH|CORE|SWVXX|SNVXX|SNSXX|VMFXX|VMRXX|VUSXX)$/.test(symbol);
     if (price == null) price = isCash ? 1 : cost / shares;
-    out.push({ symbol, accountType, platform, name: meta[k].name, shares, cost, price, prev, stamp, isCash,
-               value: shares * price, today: prev ? shares * (price - prev) : 0 });
+    // A price entered before the previous trading session is old: its change is not "today's" (2026-12-22)
+    const day = stamp ? window.etDateKey(new Date(stamp)) : null;
+    const stale = !isCash && !!day && day < window.previousSessionKey();
+    out.push({ symbol, accountType, platform, name: meta[k].name, shares, cost, price, prev, stamp, isCash, stale, day,
+               value: shares * price, today: prev && !stale ? shares * (price - prev) : 0 });
   });
   return out;
 }
@@ -25775,7 +25787,8 @@ function summary() {
     const h = hs.filter(x => x.accountType === a);
     const value = h.reduce((s, x) => s + x.value, 0), cost = h.reduce((s, x) => s + x.cost, 0), today = h.reduce((s, x) => s + x.today, 0);
     const adjAmt = adj.filter(x => x.accountType === a).reduce((s, x) => s + (+x.amount || 0), 0);
-    res[a] = { holdings: h, value, cost, today, adj: adjAmt, trueCost: cost - adjAmt };
+    const old = h.filter(x => x.stale).map(x => x.day).sort();
+    res[a] = { staleAsOf: old[0] || null, allStale: old.length > 0 && old.length === h.filter(x => !x.isCash).length, holdings: h, value, cost, today, adj: adjAmt, trueCost: cost - adjAmt };
   });
   return res;
 }
@@ -25826,7 +25839,7 @@ function render() {
         <div style="font-size:0.78rem;color:var(--text-secondary);">${x.holdings.length} fund${x.holdings.length === 1 ? '' : 's'}</div></div>
       <div class="rt-grid">
         <div><div class="rt-lbl">Value</div><div class="rt-big">${money(x.value)}</div></div>
-        <div><div class="rt-lbl">Today</div><div class="rt-val" style="color:${col(x.today)}">${x.today ? (x.today > 0 ? '+' : '') + money(x.today) : '—'}</div></div>
+        <div><div class="rt-lbl">Today</div><div class="rt-val" style="color:${col(x.today)}">${x.today ? (x.today > 0 ? '+' : '') + money(x.today) : '—'}</div>${x.staleAsOf ? `<div class="rt-sub" style="color:var(--rt-old,#b45309);font-weight:700;">${x.allStale ? 'Old prices' : 'Some old prices'}: ${new Date(x.staleAsOf + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>` : ''}</div>
         <div><div class="rt-lbl">Cost (Fidelity)</div><div class="rt-val">${money(x.cost)}</div></div>
         <div><div class="rt-lbl">Gain</div><div class="rt-val" style="color:${col(gl)}">${(gl >= 0 ? '+' : '') + money(gl)} (${pct(glp)})</div></div>
       </div>
@@ -25838,7 +25851,7 @@ function render() {
           const g = h.value - h.cost, gp = h.cost ? g / h.cost * 100 : 0;
           const when = h.stamp ? new Date(h.stamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
           return `<tr><td><b>${esc(h.symbol)}</b></td><td class="r">${h.shares.toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
-            <td class="r">${money(h.price)}${when ? `<div class="rt-sub">${when}</div>` : ''}</td><td class="r">${money(h.value)}</td><td class="r">${money(h.cost)}</td>
+            <td class="r">${money(h.price)}${when ? `<div class="rt-sub"${h.stale ? ' style="color:var(--rt-old,#b45309);font-weight:700;"' : ''}>${h.stale ? 'Old · ' : ''}${when}</div>` : ''}</td><td class="r">${money(h.value)}</td><td class="r">${money(h.cost)}</td>
             <td class="r" style="color:${col(g)}">${(g >= 0 ? '+' : '') + money(g)}<div class="rt-sub">${pct(gp)}</div></td>
             <td class="r">${x.value ? (h.value / x.value * 100).toFixed(1) + '%' : '—'}</td></tr>`;
         }).join('')}</tbody></table></div></div>`;
@@ -27042,6 +27055,562 @@ window.exportYahooPortfolio = function () {
 })();
 
 </script>
+<style id="k-dec22-styles">
+/* ═══ 2026-12-22: one top bar, At a glance, pins + Ctrl+K, My Profile, fund distributions ═══ */
+/* 1. One top bar: the old floating pill and the slide-down mini bar are now a single strip */
+#sticky-mini-bar { display:none !important; }
+html body #chart-summary-panel#chart-summary-panel {
+  top:0 !important; left:0 !important; right:0 !important; width:100% !important; max-width:none !important; transform:none !important;
+  border-radius:0 !important; border-width:0 0 1px 0 !important; padding:7px 16px !important; box-sizing:border-box !important;
+  flex-wrap:nowrap !important; overflow-x:auto; scrollbar-width:none; justify-content:safe center !important;
+}
+#chart-summary-panel::-webkit-scrollbar { display:none; }
+#chart-summary-panel .summary-pill { flex-shrink:0; white-space:nowrap; }
+:root { --summary-panel-gap:10px; }
+body.privacy-mode #kb-total .pill-value, body.privacy-mode #kb-unreal .pill-value { filter:blur(5px); user-select:none; }
+#chart-summary-panel .mini-bar-value { font-size:inherit; }
+@media (max-width:640px){ #kb-total { order:1; } #kb-unreal { order:2; } }   /* phone: Today / 1W / 1M / timer first, swipe for the rest */
+@media (max-width:640px){ html body #chart-summary-panel#chart-summary-panel { padding:6px 8px !important; justify-content:flex-start !important; } }
+/* 2. shared card look */
+.kg-card { background:var(--k-surface, var(--bg-secondary)); color:var(--k-text, var(--text-primary)); border:1px solid var(--k-border, var(--border-color)); border-radius:14px; padding:14px 18px; margin:0 0 14px; }
+.kg-head { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.kg-title { font-weight:800; font-size:0.95rem; }
+.kg-body { display:grid; grid-template-columns:minmax(260px,1fr) minmax(300px,1.5fr); gap:22px; margin-top:12px; }
+.kg-body > div { min-width:0; }
+@media (max-width:760px){ .kg-body { grid-template-columns:minmax(0,1fr); gap:14px; } }
+.kg-lbl { font-size:0.75rem; font-weight:700; color:var(--k-muted, var(--text-secondary)); }
+.kg-big { font-size:1.75rem; font-weight:800; line-height:1.2; margin:2px 0; font-variant-numeric:tabular-nums; }
+.kg-sub { font-size:0.8rem; color:var(--k-muted, var(--text-secondary)); line-height:1.45; }
+.kg-pos { color:var(--k-pos, var(--color-positive,#10b981)); } .kg-neg { color:var(--k-neg, var(--color-negative,#ef4444)); }
+.kg-chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+.kg-btn { font:inherit; font-size:0.8rem; font-weight:700; padding:6px 12px; min-height:32px; border-radius:8px; cursor:pointer; border:1px solid var(--k-border, var(--border-color)); background:var(--k-surface-2, var(--bg-tertiary)); color:var(--k-text, var(--text-primary)); }
+.kg-btn:hover { border-color:var(--accent-primary,#0ea5e9); }
+.kg-btn:focus-visible, .kp-in:focus-visible, .kp-row:focus-visible { outline:2px solid var(--accent-primary,#0ea5e9); outline-offset:2px; }
+.kg-btn.main { background:#0369a1; border-color:#0369a1; color:#fff; }
+.kg-btn[aria-pressed="false"] { opacity:0.6; text-decoration:line-through; }
+.kg-att { list-style:none; margin:6px 0 0; padding:0; }
+.kg-att li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 12px; padding:6px 0; border-top:1px solid var(--k-border, var(--border-color)); font-size:0.85rem; line-height:1.45; }
+.kg-att li:first-child { border-top:0; }
+.kg-att .kg-t { flex:1 1 240px; min-width:0; } .kg-att .kg-acts { display:flex; flex-wrap:wrap; gap:6px; }
+.kg-why { font-size:0.78rem; line-height:1.4; margin:6px 0; padding:6px 10px; border-radius:8px; background:var(--k-surface-2, var(--bg-tertiary)); color:var(--k-text, var(--text-primary)); }
+body.privacy-mode .kg-money { filter:blur(5px); user-select:none; }
+/* 3. pinned tools */
+#kPinRow { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 10px; }
+/* 4. dialogs */
+.kp-ov { position:fixed; inset:0; z-index:12000; background:rgba(0,0,0,0.55); display:flex; align-items:flex-start; justify-content:center; padding:9vh 14px 20px; }
+.kp-box { width:100%; max-width:580px; max-height:80vh; overflow:auto; background:var(--k-surface, var(--bg-secondary)); color:var(--k-text, var(--text-primary)); border:1px solid var(--k-border, var(--border-color)); border-radius:14px; padding:16px; box-shadow:0 20px 60px rgba(0,0,0,0.4); }
+.kp-in { width:100%; box-sizing:border-box; font:inherit; font-size:16px; padding:10px 12px; border-radius:8px; border:1px solid var(--k-border, var(--border-color)); background:var(--k-surface-2, var(--bg-tertiary)); color:inherit; }
+.kp-line { display:flex; align-items:center; gap:6px; }
+.kp-row { flex:1; min-width:0; text-align:left; font:inherit; font-size:0.9rem; padding:9px 10px; border:0; border-radius:8px; background:transparent; color:inherit; cursor:pointer; }
+.kp-line.on .kp-row, .kp-row:hover { background:var(--k-surface-2, var(--bg-tertiary)); }
+.kp-pin { font:inherit; border:0; background:transparent; color:inherit; cursor:pointer; min-width:36px; min-height:36px; border-radius:8px; }
+.kp-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px; margin:12px 0; }
+.kp-form label { font-size:0.8rem; font-weight:700; display:flex; flex-direction:column; gap:4px; }
+</style>
+<script id="k-dec22">
+/* ═══ 2026-12-22 ═══
+   window.FundDist  – fund distributions (built-in list + Yahoo + the ones you type in), reinvest / cash prompt
+   window.KGlance   – "At a glance": net worth switches + what needs attention
+   window.KTools    – pinned tools and the Ctrl+K search box
+   window.KProfile  – one profile that fills in every planner
+   Nothing here removes or changes the Combined Total card or its boxes. */
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const T = () => window.stockTracker;
+  const L = (en, vi) => window.APP_LANG === 'vi' ? vi : en;
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const money = n => T() ? T().formatCurrency(+n || 0) : '$' + (+n || 0).toFixed(2);
+  const M = n => '<span class="kg-money">' + esc(money(n)) + '</span>';
+  const signed = n => '<span class="kg-money ' + (n >= 0 ? 'kg-pos' : 'kg-neg') + '">' + (n >= 0 ? '+' : '') + esc(money(n)) + '</span>';
+  const pct = n => (n >= 0 ? '+' : '') + (+n).toFixed(2) + '%';
+  const DAY = 864e5;
+  const etDay = ms => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+  const noon = d => Date.parse(d + 'T17:00:00Z');
+  const dLabel = d => new Date(noon(d)).toLocaleDateString(L('en-US', 'vi-VN'), { month: 'short', day: 'numeric' });
+  const daysApart = (a, b) => Math.abs(noon(a) - noon(b)) / DAY;
+  const items = () => T() ? [...(T().stocks || []), ...(T().mutualFunds || [])] : [];
+  const sharesOf = it => { try { return T().calculateTransactionStats(it.transactions || [], it.price || 0).totalSharesOwned || 0; } catch (e) { return 0; } };
+  const txDay = t => { const s = String(t.date || ''), us = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return us ? us[3] + '-' + us[1].padStart(2, '0') + '-' + us[2].padStart(2, '0') : s.slice(0, 10); };
+  async function chart(sym, q) {
+    const r = await fetch(window.YQ('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(sym) + '?' + q + '&events=div%7Csplit%7CcapitalGains'), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return (await r.json()).chart.result[0];
+  }
+  const eventsOf = res => ['dividends', 'capitalGains'].flatMap(k => Object.values((res && res.events && res.events[k]) || {}))
+    .filter(e => +e.amount > 0).map(e => ({ ex: etDay(e.date * 1000), amt: +e.amount }));
+
+  function dialog(html, onClose) {
+    const back = document.activeElement, ov = document.createElement('div');
+    ov.className = 'kp-ov'; ov.setAttribute('data-no-i18n', '');
+    ov.innerHTML = '<div class="kp-box" role="dialog" aria-modal="true">' + html + '</div>';
+    const close = () => { ov.remove(); document.removeEventListener('keydown', key, true); if (onClose) onClose(); if (back && back.focus) back.focus(); };
+    const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
+    document.addEventListener('keydown', key, true);
+    document.body.appendChild(ov);
+    ov.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    return { ov, close, q: s => ov.querySelector(s) };
+  }
+
+  /* ── Settings that follow you to other devices: users/{uid}.userProfile ── */
+  let P = lsGet('kProfile', {});
+  async function pullProfile() {
+    const h = window.__getFirebaseHandles && window.__getFirebaseHandles();
+    if (!h || !h.db || !h.userId) return;
+    try {
+      const s = await h.getDoc(h.doc(h.db, 'users', h.userId)), d = s.exists() ? s.data() : {};
+      if (d.userProfile) { P = Object.assign({}, P, d.userProfile); lsSet('kProfile', P); }
+    } catch (e) { console.warn('[Profile] load failed', e); }
+  }
+  async function pushProfile(extra) {
+    lsSet('kProfile', P);
+    const h = window.__getFirebaseHandles && window.__getFirebaseHandles();
+    if (window._demoModeActive || !h || !h.db || !h.userId) return;
+    try { await h.setDoc(h.doc(h.db, 'users', h.userId), Object.assign({ userProfile: P }, extra || {}), { merge: true }); }
+    catch (e) { console.warn('[Profile] sync failed', e); if (T()) T().showError(L('Saved on this device only: ', 'Chỉ lưu trên máy này: ') + (e.message || e)); }
+  }
+
+  /* ═══ Fund distributions ═══
+     Yahoo can be days late with a fund's distribution, so the ones we know are listed here
+     (source: Fidelity's distribution pages). A distribution lowers the NAV by the same amount. */
+  const KNOWN = {
+    FSELX: [{ ex: '2026-04-10', amt: 4.47, nav: 49.57 }, { ex: '2026-12-18', amt: 6.85, nav: 42.79 }],
+    FXAIX: [{ ex: '2026-04-10', amt: 0.668, nav: 236.87 }, { ex: '2026-07-10', amt: 0.695, nav: 263.26 },
+            { ex: '2026-10-02', amt: 0.713, nav: 268.32 }, { ex: '2026-12-18', amt: 0.841, nav: 253.47 }]
+  };
+  const yh = {};          // sym -> { at, events, days:[{d,c}] }
+  let suspects = [];
+  const mergeDist = (...lists) => {
+    const out = [];
+    lists.flat().forEach(x => { if (x && !out.some(o => daysApart(o.ex, x.ex) <= 5)) out.push(x); });
+    return out.sort((a, b) => a.ex < b.ex ? 1 : -1);
+  };
+  const extra = sym => mergeDist(KNOWN[sym] || [], (P.dists && P.dists[sym]) || []);
+  function distList(sym) {
+    sym = String(sym).toUpperCase();
+    return mergeDist(extra(sym), (yh[sym] && yh[sym].events) || []).map(x => {
+      if (x.nav) return x;
+      const c = yh[sym] && yh[sym].days.find(p => p.d === x.ex);
+      return Object.assign({}, x, { nav: c ? c.c : null });
+    });
+  }
+  async function refreshDist(force) {
+    const funds = ((T() && T().mutualFunds) || []).filter(f => sharesOf(f) > 0.0001);
+    let q = null;
+    await Promise.all(funds.map(async f => {
+      const s = String(f.symbol).toUpperCase();
+      if (!force && yh[s] && Date.now() - yh[s].at < 36e5) return;
+      try {
+        const r = await chart(s, 'interval=1d&range=3mo'), c = r.indicators.quote[0].close;
+        yh[s] = { at: Date.now(), events: eventsOf(r), days: (r.timestamp || []).map((t, i) => ({ d: etDay(t * 1000), c: c[i] })).filter(p => p.c > 0) };
+      } catch (e) { console.warn('[FundDist]', s, e); }
+    }));
+    try { const r = await chart('QQQ', 'interval=1d&range=3mo'), c = r.indicators.quote[0].close; q = {}; let prev = null;
+      (r.timestamp || []).forEach((t, i) => { if (c[i] > 0) { if (prev) q[etDay(t * 1000)] = (c[i] / prev - 1) * 100; prev = c[i]; } }); } catch (e) {}
+    // A fund that falls 5%+ while the Nasdaq did not = probably an unlisted distribution
+    suspects = [];
+    if (q) funds.forEach(f => {
+      const s = String(f.symbol).toUpperCase(), days = (yh[s] && yh[s].days) || [];
+      for (let i = 1; i < days.length; i++) {
+        const mv = (days[i].c / days[i - 1].c - 1) * 100, mk = q[days[i].d];
+        if (mv <= -5 && mk != null && mv - mk < -5 && Date.now() - noon(days[i].d) < 30 * DAY
+            && !distList(s).some(x => daysApart(x.ex, days[i].d) <= 5) && !((P.notDist || []).includes(s + days[i].d)))
+          suspects.push({ sym: s, ex: days[i].d, mv, nav: days[i].c });
+      }
+    });
+  }
+  // One entry per account that held the fund the day before the ex-date
+  function holdersOf(f, x) {
+    const g = {};
+    (f.transactions || []).forEach(t => {
+      if (t.type !== 'buy' && t.type !== 'sell') return;
+      const k = t.platform || 'Uncategorized';
+      g[k] = g[k] || { platform: k, accountType: t.accountType, sh: 0, reinv: false };
+      if (txDay(t) < x.ex) g[k].sh += (t.type === 'buy' ? 1 : -1) * (+t.shares || 0);
+    });
+    return Object.values(g).filter(h => h.sh > 0.001).map(h => {
+      h.cash = h.sh * x.amt; h.newSh = x.nav ? h.cash / x.nav : 0;
+      const near = (f.transactions || []).filter(t => t.type === 'buy' && (t.platform || 'Uncategorized') === h.platform
+        && txDay(t) >= x.ex && daysApart(txDay(t), x.ex) <= 8 && x.nav && Math.abs(+t.price / x.nav - 1) < 0.02);
+      const got = near.reduce((a, t) => a + (+t.shares || 0), 0);
+      const choice = f.distDone && f.distDone[x.ex + '|' + h.platform];
+      h.status = choice || (h.newSh > 0 && Math.abs(got / h.newSh - 1) < 0.05 ? 'reinvest' : '');
+      return h;
+    });
+  }
+  function pending() {
+    const out = [];
+    if (!T() || window._demoModeActive) return out;
+    (T().mutualFunds || []).forEach(f => distList(f.symbol).forEach(x => {
+      if (x.ex > etDay(Date.now()) || Date.now() - noon(x.ex) > 45 * DAY) return;
+      holdersOf(f, x).forEach(h => { if (!h.status) out.push({ f, x, h }); });
+    }));
+    return out;
+  }
+  function openDist(id, ex, platform) {
+    const f = (T().mutualFunds || []).find(z => String(z.id) === String(id)); if (!f) return;
+    const x = distList(f.symbol).find(z => z.ex === ex), h = x && holdersOf(f, x).find(z => z.platform === platform); if (!h) return;
+    const d = dialog(`<div class="kg-head"><div class="kg-title">${esc(f.symbol)}: ${L('distribution on', 'chia ngày')} ${dLabel(ex)}</div><button class="kg-btn" data-close>${L('Close', 'Đóng')}</button></div>
+      <p class="kg-sub" style="margin:10px 0;">${esc(platform)} · ${h.sh.toFixed(3)} ${L('shares', 'shares')} × $${x.amt} = <b>${M(h.cash)}</b>.
+      ${L('Check the shares and price against your Fidelity history before saving.', 'So lại số shares và giá với lịch sử trên Fidelity trước khi lưu.')}</p>
+      <div class="kp-form"><label>${L('New shares (if reinvested)', 'Shares mới (nếu reinvest)')}<input class="kp-in" id="kdSh" type="number" step="0.001" min="0" value="${h.newSh ? h.newSh.toFixed(3) : ''}"></label>
+      <label>${L('Reinvest price ($)', 'Giá reinvest ($)')}<input class="kp-in" id="kdPx" type="number" step="0.01" min="0" value="${x.nav || ''}"></label></div>
+      <p class="kg-sub" id="kdErr" role="alert"></p>
+      <div class="kg-chips"><button class="kg-btn main" id="kdRe">${L('Reinvested: add shares', 'Đã reinvest: thêm shares')}</button>
+      <button class="kg-btn" id="kdCash">${L('Paid in cash', 'Nhận cash')}</button><button class="kg-btn" id="kdSkip">${L('Already in my records', 'Đã có trong app rồi')}</button></div>
+      <p class="kg-sub" style="margin-top:12px;">${L('A snapshot is saved first, so you can undo this in Data & Backup Manager.', 'App lưu snapshot trước, nên có thể Undo trong Data & Backup Manager.')}</p>`);
+    let busy = false;
+    const save = async mode => {
+      if (busy) return;
+      const sh = parseFloat(d.q('#kdSh').value), px = parseFloat(d.q('#kdPx').value);
+      if (mode === 'reinvest' && !(sh > 0 && px > 0)) { d.q('#kdErr').textContent = L('Enter the shares and price.', 'Nhập số shares và giá.'); return; }
+      busy = true;
+      if (mode !== 'skip' && T().createSnapshot && !(await T().createSnapshot('Before ' + f.symbol + ' distribution'))
+          && !confirm(L('Could not save a snapshot first. Continue anyway?', 'Không lưu được snapshot. Vẫn tiếp tục?'))) { busy = false; return; }
+      // prices refresh in the background and can replace the item object: look it up again
+      const it = (T().mutualFunds || []).find(z => String(z.id) === String(id)) || f;
+      const iso = ex + 'T19:00:00.000Z';
+      if (mode === 'reinvest') it.transactions.push({ type: 'buy', shares: sh, price: px, date: iso, platform, accountType: h.accountType || '', note: 'Reinvested distribution $' + x.amt + '/share', source: 'fund-distribution' });
+      if (mode !== 'skip' && !(it.dividends || []).some(z => String(z.date).slice(0, 10) === ex && z.platform === platform))
+        (it.dividends = it.dividends || []).push({ date: iso, amountPerShare: x.amt, shares: +h.sh.toFixed(6), totalAmount: +h.cash.toFixed(2), platform, note: mode === 'reinvest' ? 'Reinvested' : 'Cash' });
+      it.distDone = Object.assign({}, it.distDone, { [ex + '|' + platform]: mode });
+      for (let i = 0; i < 50 && T()._isSaving; i++) await new Promise(r => setTimeout(r, 200));   // saveData skips when another save is running
+      await T().saveData();
+      d.close(); T().renderContent(); T().renderPortfolioSummary();
+      if (window.refreshFundTabWidgets) window.refreshFundTabWidgets();
+      T().showSuccess(mode === 'reinvest' ? `✅ ${f.symbol}: +${sh} shares` : `✅ ${f.symbol}: ${L('saved', 'đã lưu')}`);
+      render();
+    };
+    d.q('#kdRe').onclick = () => save('reinvest'); d.q('#kdCash').onclick = () => save('cash'); d.q('#kdSkip').onclick = () => save('skip');
+  }
+  function openAddDist(sym, ex, nav) {
+    const d = dialog(`<div class="kg-head"><div class="kg-title">${esc(sym)}: ${L('add a distribution', 'thêm khoản chia')}</div><button class="kg-btn" data-close>${L('Close', 'Đóng')}</button></div>
+      <p class="kg-sub" style="margin:10px 0;">${L('Copy these from the fund page on Fidelity.', 'Chép các số này từ trang của quỹ trên Fidelity.')}</p>
+      <div class="kp-form"><label>${L('Ex-date', 'Ngày ex-date')}<input class="kp-in" id="kaEx" type="date" value="${esc(ex || '')}"></label>
+      <label>${L('Amount per share ($)', 'Số tiền mỗi share ($)')}<input class="kp-in" id="kaAmt" type="number" step="0.001" min="0"></label>
+      <label>${L('Reinvest price ($)', 'Giá reinvest ($)')}<input class="kp-in" id="kaNav" type="number" step="0.01" min="0" value="${nav || ''}"></label></div>
+      <p class="kg-sub" id="kaErr" role="alert"></p><button class="kg-btn main" id="kaOk">${L('Save', 'Lưu')}</button>`);
+    d.q('#kaOk').onclick = async () => {
+      const x = { ex: d.q('#kaEx').value, amt: parseFloat(d.q('#kaAmt').value), nav: parseFloat(d.q('#kaNav').value) || null };
+      if (!x.ex || !(x.amt > 0)) { d.q('#kaErr').textContent = L('Enter the date and the amount.', 'Nhập ngày và số tiền.'); return; }
+      P.dists = Object.assign({}, P.dists, { [sym]: mergeDist([x], (P.dists && P.dists[sym]) || []) });
+      suspects = suspects.filter(z => !(z.sym === sym && daysApart(z.ex, x.ex) <= 5));
+      d.close(); await pushProfile();
+      if (window.refreshFundTabWidgets) window.refreshFundTabWidgets();
+      render();
+    };
+  }
+  window.FundDist = {
+    list: distList, extra, pending, holdersOf, open: openDist, add: openAddDist, refresh: refreshDist,
+    // Scale prices before a distribution that Yahoo has not adjusted for yet, so the line shows total return.
+    // pts = [{ts, close}] oldest first; yahooEvents = [{ex}] already inside Yahoo's adjusted close.
+    adjust(sym, pts, yahooEvents) {
+      extra(String(sym).toUpperCase()).filter(x => !(yahooEvents || []).some(e => daysApart(e.ex, x.ex) <= 5)).forEach(x => {
+        const end = Date.parse(x.ex + 'T23:59:59Z') / 1000;
+        const after = pts.find((p, i) => !(i + 1 < pts.length && pts[i + 1].ts <= end)), nav = x.nav || (after && after.close);
+        if (!nav) return;
+        const k = 1 / (1 + x.amt / nav);
+        pts.forEach((p, i) => { p._pre = i + 1 < pts.length && pts[i + 1].ts <= end; });   // the bar ends before the ex-date
+        pts.forEach(p => { if (p._pre) p.close *= k; delete p._pre; });
+      });
+      return pts;
+    },
+    eventsOf,
+    calendarHTML(f) {
+      const list = distList(f.symbol).slice(0, 3);
+      const rows = list.map(x => {
+        const hs = holdersOf(f, x), recent = Date.now() - noon(x.ex) < 45 * DAY;
+        return `<div class="kg-sub">${dLabel(x.ex)}: <b>$${x.amt}</b>/share` + (recent ? hs.map(h => {
+          const st = { reinvest: L('reinvested', 'đã reinvest'), cash: L('cash', 'cash'), skip: L('recorded', 'đã ghi') }[h.status];
+          return `<div>${esc(h.platform)}: ${M(h.cash)} ` + (st ? '✓ ' + st : `<button type="button" class="kg-btn" data-kd="${esc(f.id)}|${x.ex}|${esc(h.platform)}">${L('Record', 'Ghi vào app')}</button>`) + '</div>';
+        }).join('') : '') + '</div>';
+      }).join('');
+      return `<div data-no-i18n>${rows || `<div class="kg-sub">${L('No distributions found', 'Chưa thấy khoản chia nào')}</div>`}
+        <button type="button" class="kg-btn" style="margin-top:6px;" data-kda="${esc(f.symbol)}">${L('+ Add', '+ Thêm')}</button></div>`;
+    }
+  };
+
+  /* ═══ Why did it move? ═══ */
+  const CHIPS = /^(NVDA|AMD|AVGO|MU|INTC|MRVL|SMCI|TSM|QCOM|ARM|ASML|AMAT|LRCX|KLAC|MPWR|TXN|ADI|NXPI|ON|SMH|SOXX|SOXL|FSELX|CRDO|COHR|LITE|DELL)$/;
+  const COINS = /^(CLSK|MARA|RIOT|IREN|COIN|MSTR|HUT|BITF|WULF|CIFR|IBIT|FBTC)$/;
+  let why = {}, whyAt = 0, whyBusy = false;
+  const moveOf = it => { let d = it.changePercent; if (d == null) d = it.percentChange; if (d == null && it.change != null && it.previousClose) d = it.change / it.previousClose * 100;
+    return window.fundNavIsStale && window.fundNavIsStale(it) ? 0 : (+d || 0); };
+  const dayMove = r => { const c = r.indicators.quote[0].close.filter(v => v > 0); return c.length > 1 ? (c[c.length - 1] / c[c.length - 2] - 1) * 100 : null; };
+  function reason(it, mv, ctx) {
+    const sym = String(it.symbol).toUpperCase(), out = [], sess = ctx.sess;
+    const dist = (window.isMutualFundItem && window.isMutualFundItem(it) ? distList(sym) : ctx.events[sym] || []).find(x => x.ex === sess);
+    const prev = +it.price - (+it.change || 0);
+    if (dist && prev > 0 && dist.amt / prev * 100 >= Math.abs(mv) * 0.25)
+      return L(`Paid out $${dist.amt}/share that day. Counting it, the real move is ${pct(mv + dist.amt / prev * 100)}.`, `Hôm đó chia $${dist.amt}/share. Tính cả khoản này, mức thay đổi thật là ${pct(mv + dist.amt / prev * 100)}.`);
+    const sp = ctx.splits[sym];
+    if (sp) return L(`Stock split ${sp}. Check your share count (Tools › Stock Split).`, `Chia tách cổ phiếu ${sp}. Kiểm tra số shares (Tools › Stock Split).`);
+    const er = ctx.er && ctx.er[sym];
+    if (er && noon(er) <= noon(sess) + 1000 && daysApart(er, sess) <= 3) out.push(L(`earnings came out ${dLabel(er)}`, `báo cáo earnings ngày ${dLabel(er)}`));
+    [[CHIPS, 'SOXX', L('chip stocks', 'nhóm chip')], [COINS, 'BTC-USD', 'Bitcoin'], [/./, 'QQQ', 'Nasdaq 100']].forEach(([re, b, nm]) => {
+      const m = ctx.mk[b];
+      if (out.length < 2 && re.test(sym) && m != null && m * mv > 0 && Math.abs(m) >= 0.75 && Math.abs(m) >= Math.abs(mv) * 0.25) out.push(L(`${nm} moved ${pct(m)} the same day`, `${nm} cũng ${pct(m)} cùng ngày`));
+    });
+    return out.length ? L('Likely: ', 'Có thể do: ') + out.join('; ') + '.' : L('No distribution, split, earnings or market move explains it. Check the news.', 'Không thấy do chia tiền, split, earnings hay thị trường. Nên xem tin tức.');
+  }
+  async function refreshWhy() {
+    if (whyBusy || !T() || window._demoModeActive || Date.now() - whyAt < 3e5) return;
+    const big = items().filter(it => sharesOf(it) > 0.0001 && Math.abs(moveOf(it)) >= 4).sort((a, b) => Math.abs(moveOf(b)) - Math.abs(moveOf(a))).slice(0, 15);
+    whyBusy = true;
+    try {
+      const ctx = { sess: window.currentSessionKey(), events: {}, splits: {}, mk: {}, er: null };
+      try { ctx.er = window.getErCache && window.getErCache(); } catch (e) {}
+      if (big.length) await Promise.all([
+        ...['QQQ', 'SOXX', 'BTC-USD'].map(async s => { try { ctx.mk[s] = dayMove(await chart(s, 'interval=1d&range=5d')); } catch (e) {} }),
+        ...big.map(async it => { const s = String(it.symbol).toUpperCase(); try { const r = await chart(s, 'interval=1d&range=5d'); ctx.events[s] = eventsOf(r);
+          const sp = Object.values((r.events && r.events.splits) || {}).find(e => etDay(e.date * 1000) === ctx.sess); if (sp) ctx.splits[s] = sp.splitRatio || (sp.numerator + ':' + sp.denominator); } catch (e) {} })
+      ]);
+      why = {}; big.forEach(it => { const mv = moveOf(it); why[String(it.symbol).toUpperCase()] = { mv, text: reason(it, mv, ctx) }; });
+      whyAt = Date.now();
+    } finally { whyBusy = false; }
+    paintWhy(document); render();
+  }
+  function paintWhy(root) {
+    const cards = root.querySelectorAll ? [...root.querySelectorAll('.stock-card[data-symbol]')] : [];
+    if (root.classList && root.classList.contains('stock-card')) cards.push(root);
+    cards.forEach(c => {
+      if (c.dataset.type === 'watchlist') return;
+      const w = why[String(c.dataset.symbol).toUpperCase()]; let el = c.querySelector('.kg-why');
+      if (!w) { if (el) el.remove(); return; }
+      if (!el) { el = document.createElement('div'); el.className = 'kg-why'; el.setAttribute('data-no-i18n', '');
+        const a = c.querySelector('.k-pricerow') || c.querySelector('.stock-change'); if (!a) return; a.parentNode.insertBefore(el, a.nextSibling); }
+      const t = L('Why? ', 'Vì sao? ') + w.text; if (el.textContent !== t) el.textContent = t;
+    });
+  }
+
+  /* ═══ At a glance ═══ */
+  const PARTS = [['brk', 'Brokerage', 'Brokerage'], ['k401', '401(k)', '401(k)'], ['p529', '529', '529'], ['cash', 'Cash', 'Cash']];
+  function worth() {
+    const t = T(), k = window._k401Link, a = t.calculateSummaryMetrics(t.stocks || []), b = t.calculateSummaryMetrics(t.mutualFunds || []);
+    const s4 = k && k.summary && k.summary['401(k)'], s5 = k && k.summary && k.summary['529 College Saving'];
+    const v = { brk: a.totalCurrentValue + b.totalCurrentValue, k401: k ? k.value401k : null, p529: k ? k.value529 : null, cash: k && k.cash ? k.cash.reduce((n, c) => n + c.value, 0) : null };
+    const d = { brk: a.totalPLToday + b.totalPLToday, k401: s4 ? s4.today : 0, p529: s5 ? s5.today : 0, cash: 0 };
+    const on = Object.assign({ brk: true, k401: true, p529: true, cash: true }, P.nw);
+    let total = 0, today = 0; PARTS.forEach(([key]) => { if (on[key] && v[key] != null) { total += v[key]; today += d[key]; } });
+    return { v, on, total, today, s4, s5 };
+  }
+  let showAll = false;
+  function attention(w) {
+    const out = [];
+    pending().forEach(({ f, x, h }) => out.push({ html: L(`<b>${esc(f.symbol)}</b> paid $${x.amt}/share on ${dLabel(x.ex)}: ${M(h.cash)} in ${esc(h.platform)} is not in this app yet.`, `<b>${esc(f.symbol)}</b> chia $${x.amt}/share ngày ${dLabel(x.ex)}: ${M(h.cash)} trong ${esc(h.platform)} chưa có trong app.`),
+      acts: `<button type="button" class="kg-btn main" data-kd="${esc(f.id)}|${x.ex}|${esc(h.platform)}">${L('Reinvested or cash?', 'Reinvest hay cash?')}</button>` }));
+    suspects.forEach(s => out.push({ html: L(`<b>${esc(s.sym)}</b> fell ${s.mv.toFixed(1)}% on ${dLabel(s.ex)} while the market did not. It may have paid a distribution.`, `<b>${esc(s.sym)}</b> giảm ${Math.abs(s.mv).toFixed(1)}% ngày ${dLabel(s.ex)} mà thị trường không giảm theo. Có thể quỹ đã chia tiền.`),
+      acts: `<button type="button" class="kg-btn" data-kda="${esc(s.sym)}|${s.ex}|${s.nav}">${L('Add amount', 'Nhập số tiền')}</button><button type="button" class="kg-btn" data-kdn="${esc(s.sym)}${s.ex}">${L('Not a distribution', 'Không phải')}</button>` }));
+    Object.entries(why).filter(([, m]) => m.mv <= -4).sort((a, b) => a[1].mv - b[1].mv).slice(0, 4).forEach(([s, m]) => out.push({ html: `<b>${esc(s)}</b> <span class="kg-neg">${pct(m.mv)}</span> ${esc(m.text)}` }));
+    [[w.s4, '401(k)'], [w.s5, '529']].forEach(([s, nm]) => { if (s && s.staleAsOf) out.push({ html: L(`<b>${nm}</b> prices are from ${dLabel(s.staleAsOf)}. Update them in the 401k app.`, `Giá <b>${nm}</b> là của ngày ${dLabel(s.staleAsOf)}. Cập nhật trong 401k app.`) }); });
+    try {
+      const er = (window.getErCache && window.getErCache()) || {}, today = etDay(Date.now());
+      const soon = [...new Set(items().filter(it => sharesOf(it) > 0.0001).map(it => String(it.symbol).toUpperCase()))].filter(s => er[s] && er[s] >= today && noon(er[s]) - noon(today) <= 7 * DAY).sort((a, b) => er[a] < er[b] ? -1 : 1);
+      if (soon.length) out.push({ html: `<b>Earnings</b> ${L('in the next 7 days', 'trong 7 ngày tới')}: ` + soon.slice(0, 6).map(s => esc(s) + ' (' + dLabel(er[s]) + ')').join(', ') + (soon.length > 6 ? ` +${soon.length - 6}` : '') });
+    } catch (e) {}
+    if (!P.birthYear) out.push({ html: L('Fill in <b>My Profile</b> once and every retirement tool uses it.', 'Điền <b>Hồ sơ của tôi</b> một lần để mọi công cụ hưu trí dùng chung.'), acts: `<button type="button" class="kg-btn" data-kprof>${L('Open profile', 'Mở hồ sơ')}</button>` });
+    return out;
+  }
+  let lastHTML = '';
+  function render() {
+    const t = T(), sum = $('portfolio-summary'); if (!t || !sum || !t.calculateSummaryMetrics) return;
+    let box = $('kGlance');
+    if (!items().length) { if (box) box.style.display = 'none'; return; }
+    if (!box) { box = document.createElement('section'); box.id = 'kGlance'; box.className = 'kg-card'; box.setAttribute('data-no-i18n', ''); box.setAttribute('aria-label', 'At a glance'); sum.parentNode.insertBefore(box, sum); }
+    box.style.display = '';
+    const w = worth(), att = attention(w), closed = !!lsGet('kGlanceClosed', false), shown = showAll ? att : att.slice(0, 3);
+    const off = PARTS.filter(([k]) => w.v[k] == null).length > 0;
+    const html = `<div class="kg-head"><div class="kg-title">${L('At a glance', 'Tóm tắt')}${closed ? ` <span class="kg-sub">${M(w.total)} · ${att.length} ${L('to check', 'việc cần xem')}</span>` : ''}</div>
+      <button type="button" class="kg-btn" data-kclose aria-expanded="${!closed}">${closed ? L('Show', 'Mở') : L('Hide', 'Thu gọn')}</button></div>` + (closed ? '' :
+      `<div class="kg-body"><div><div class="kg-lbl">Net worth</div><div class="kg-big">${M(w.total)}</div><div class="kg-sub">${signed(w.today)} ${L('today', 'hôm nay')}</div>
+        <div class="kg-chips">${PARTS.map(([k, en, vi]) => w.v[k] == null ? '' : `<button type="button" class="kg-btn" data-knw="${k}" aria-pressed="${!!w.on[k]}">${L(en, vi)} ${M(w.v[k])}</button>`).join('')}</div>
+        ${off ? `<div class="kg-sub" style="margin-top:8px;">${L('Connect the 401k app (401(k) & 529 tab) to add 401(k), 529 and cash.', 'Kết nối 401k app (tab 401(k) & 529) để cộng 401(k), 529 và cash.')}</div>` : ''}</div>
+      <div><div class="kg-lbl">${L('Needs attention', 'Cần chú ý')}${att.length ? ' (' + att.length + ')' : ''}</div>
+        ${att.length ? `<ul class="kg-att">${shown.map(a => `<li><span class="kg-t">${a.html}</span>${a.acts ? `<div class="kg-acts">${a.acts}</div>` : ''}</li>`).join('')}</ul>` : `<p class="kg-sub">${L('Nothing right now.', 'Hiện không có gì.')}</p>`}
+        ${att.length > 3 ? `<button type="button" class="kg-btn" data-kall>${showAll ? L('Show fewer', 'Xem ít hơn') : L('Show all', 'Xem hết') + ' (' + att.length + ')'}</button>` : ''}</div></div>`);
+    if (html !== lastHTML || !box.firstChild) { box.innerHTML = html; lastHTML = html; }
+    coastLine(w);
+  }
+  // Coast FIRE box: keep it as it is, add one line with the 401(k) counted when it isn't included
+  function coastLine(w) {
+    const det = $('coast-detail'); if (!det) return;
+    let el = $('kCoast401'); const c = T().config || {}, g = +c.retirementGoal, r = (+c.coastGrowthRate || 9) / 100, y = +c.yearsToRetirement || 25;
+    const f = T().elements || {}, filtered = (f.platformFilter && f.platformFilter.value && f.platformFilter.value !== 'All Platforms') || (f.assetTypeFilter && f.assetTypeFilter.value && f.assetTypeFilter.value !== 'all');
+    const ok = g > 0 && w.v.k401 > 0 && !c.coastInclude401k && !filtered;
+    if (!ok) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.id = 'kCoast401'; el.setAttribute('data-no-i18n', ''); el.style.cssText = 'font-size:0.75rem;font-weight:700;margin-top:4px;'; det.parentNode.insertBefore(el, det.nextSibling); }
+    el.textContent = L('With your 401(k): ', 'Tính cả 401(k): ') + ((w.v.brk + w.v.k401) / (g / Math.pow(1 + r, y)) * 100).toFixed(0) + '%';
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest && e.target.closest('[data-kd],[data-kda],[data-kdn],[data-kprof],[data-knw],[data-kclose],[data-kall]'); if (!b) return;
+    const D = b.dataset;
+    if (D.kd != null) { const [id, ex, ...pl] = D.kd.split('|'); openDist(id, ex, pl.join('|')); }
+    else if (D.kda != null) { const [s, ex, nav] = D.kda.split('|'); openAddDist(s, ex, nav); }
+    else if (D.kdn != null) { P.notDist = [...(P.notDist || []), D.kdn]; suspects = suspects.filter(s => s.sym + s.ex !== D.kdn); render(); pushProfile(); }
+    else if (D.kprof != null) openProfile();
+    else if (D.knw != null) { P.nw = Object.assign({ brk: true, k401: true, p529: true, cash: true }, P.nw); P.nw[D.knw] = !P.nw[D.knw]; render(); const n = document.querySelector('[data-knw="' + D.knw + '"]'); if (n) n.focus(); pushProfile(); }
+    else if (D.kclose != null) { lsSet('kGlanceClosed', !lsGet('kGlanceClosed', false)); render(); }
+    else if (D.kall != null) { showAll = !showAll; render(); }
+  });
+
+  /* ═══ My Profile ═══ (goal, years and growth stay in the Coast FIRE settings, so there is one copy) */
+  const age = () => P.birthYear ? new Date().getFullYear() - P.birthYear : null;
+  function applyProfile() {
+    const c = (T() && T().config) || {}, com = n => Math.round(n).toLocaleString('en-US');
+    const put = (id, v) => { const el = $(id); if (el && v != null && v !== '' && !(typeof v === 'number' && isNaN(v))) el.value = v; };
+    const goal = +c.retirementGoal || 0, gr = +c.coastGrowthRate || 0;
+    ['t62Age', 'optAge'].forEach(i => put(i, age()));
+    ['t62Target', 'tpRetireAge'].forEach(i => put(i, P.retireAge));
+    if (goal) put('t62Goal', com(goal));
+    if (gr) ['t62Return', 'tpReturn'].forEach(i => put(i, gr));
+    ['t62Inflation', 'tpInfl'].forEach(i => put(i, P.inflation));
+    if (P.salary) put('optSalary', com(P.salary));
+    if (P.contrib401k != null) { put('t62Contrib401k', com(P.contrib401k)); put('optCurrentContrib', com(P.contrib401k)); }
+    if (P.monthlyBrk != null) put('t62ContribBrok', com(P.monthlyBrk));
+    if (P.ssMonthly != null) { put('t62SS', com(P.ssMonthly)); put('tpSS', com(P.ssMonthly * 12)); }
+    if (P.spend) put('tpSpend', com(P.spend));
+    put('tpBirthYr', P.birthYear); put('tpStatus', P.filing); put('tpState', P.state);
+  }
+  function openProfile() {
+    const c = (T() && T().config) || {}, val = v => v == null ? '' : esc(v);
+    const F = [['birthYear', L('Birth year', 'Năm sinh'), P.birthYear], ['retireAge', L('Retirement age', 'Tuổi nghỉ hưu'), P.retireAge || (age() && c.yearsToRetirement ? age() + +c.yearsToRetirement : '')],
+      ['goal', L('Retirement goal ($)', 'Mục tiêu hưu trí ($)'), c.retirementGoal || ''], ['growth', L('Expected growth (%/yr)', 'Tăng trưởng dự kiến (%/năm)'), c.coastGrowthRate], ['inflation', L('Inflation (%/yr)', 'Lạm phát (%/năm)'), P.inflation],
+      ['salary', L('Salary ($/yr)', 'Lương ($/năm)'), P.salary], ['contrib401k', L('401(k) contribution ($/yr)', 'Đóng 401(k) ($/năm)'), P.contrib401k], ['monthlyBrk', L('Brokerage contribution ($/mo)', 'Đóng brokerage ($/tháng)'), P.monthlyBrk],
+      ['ssMonthly', L('Social Security ($/mo)', 'Social Security ($/tháng)'), P.ssMonthly], ['spend', L('Retirement spending ($/yr)', 'Chi tiêu khi hưu ($/năm)'), P.spend]];
+    const sel = (id, lab, opts, cur) => `<label>${lab}<select class="kp-in" id="kpf_${id}">${opts.map(([v, n]) => `<option value="${v}"${v === (cur || '') ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`;
+    const d = dialog(`<div class="kg-head"><div class="kg-title">${L('My Profile', 'Hồ sơ của tôi')}</div><button class="kg-btn" data-close>${L('Close', 'Đóng')}</button></div>
+      <p class="kg-sub" style="margin:8px 0;">${L('Enter these once. Coast FIRE, Target 62, the 401k Optimizer and the Tax Planner all use them. Leave a box empty to keep that tool’s own default.', 'Chỉ cần nhập một lần. Coast FIRE, Target 62, 401k Optimizer và Tax Planner đều dùng chung. Ô để trống thì công cụ giữ số mặc định của nó.')}</p>
+      <form id="kpfForm"><div class="kp-form">${F.map(([k, lab, v]) => `<label>${lab}<input class="kp-in" id="kpf_${k}" inputmode="decimal" autocomplete="off" value="${val(v)}"></label>`).join('')}
+      ${sel('filing', L('Filing status', 'Tình trạng khai thuế'), [['', '—'], ['mfj', 'Married filing jointly'], ['single', 'Single'], ['hoh', 'Head of household']], P.filing)}
+      ${sel('state', L('State', 'Tiểu bang'), [['', '—'], ['none', L('No state tax', 'Không thuế bang')], ['CA', 'California'], ['TX', 'Texas'], ['FL', 'Florida'], ['NV', 'Nevada'], ['WA', 'Washington']], P.state)}</div>
+      <p class="kg-sub" id="kpfErr" role="alert"></p><button class="kg-btn main" type="submit">${L('Save profile', 'Lưu hồ sơ')}</button></form>`);
+    d.q('#kpf_birthYear').focus();
+    d.q('#kpfForm').onsubmit = async e => {
+      e.preventDefault();
+      const n = {}; F.forEach(([k]) => { const s = d.q('#kpf_' + k).value.replace(/[$,%\s]/g, ''); n[k] = s === '' ? null : Number(s); });
+      const y = new Date().getFullYear(), bad = m => { d.q('#kpfErr').textContent = m; };
+      if (Object.values(n).some(v => v != null && (isNaN(v) || v < 0))) return bad(L('Use numbers only.', 'Chỉ nhập số.'));
+      if (n.birthYear != null && (n.birthYear < 1920 || n.birthYear > y - 16)) return bad(L('Check the birth year (4 digits).', 'Kiểm tra năm sinh (4 chữ số).'));
+      if (n.birthYear != null && n.retireAge != null && n.retireAge <= y - n.birthYear) return bad(L('Retirement age must be above your current age.', 'Tuổi nghỉ hưu phải lớn hơn tuổi hiện tại.'));
+      ['birthYear', 'retireAge', 'inflation', 'salary', 'contrib401k', 'monthlyBrk', 'ssMonthly', 'spend'].forEach(k => { P[k] = n[k]; });
+      P.filing = d.q('#kpf_filing').value || null; P.state = d.q('#kpf_state').value || null;
+      const cf = {}; if (n.goal > 0) cf.goal = n.goal; if (n.growth > 0) cf.rate = n.growth;
+      if (n.birthYear && n.retireAge) cf.years = n.retireAge - (y - n.birthYear);
+      if (cf.goal) { c.retirementGoal = cf.goal; localStorage.setItem('coastFireGoal', cf.goal); }
+      if (cf.rate) { c.coastGrowthRate = cf.rate; localStorage.setItem('coastFireRate', cf.rate); }
+      if (cf.years) { c.yearsToRetirement = cf.years; localStorage.setItem('coastFireYears', cf.years); }
+      d.close(); applyProfile(); T().renderPortfolioSummary(); render();
+      await pushProfile(Object.keys(cf).length ? { coastFire: cf } : {});
+      T().showSuccess(L('✅ Profile saved', '✅ Đã lưu hồ sơ'));
+    };
+  }
+
+  /* ═══ Pinned tools + Ctrl+K ═══ */
+  const clean = s => String(s).replace(/\s+/g, ' ').trim();
+  function toolList() {
+    const out = [], seen = new Set();
+    const add = (key, el, grp) => { if (el.dataset.retired || seen.has(key)) return; seen.add(key); out.push({ key, label: clean(el.textContent), grp, run: () => el.click(), panel: el.dataset.stPanel }); };
+    document.querySelectorAll('#stToolbarRow [data-st-panel]').forEach(b => add('p:' + b.dataset.stPanel, b, L('Feature', 'Tính năng')));
+    document.querySelectorAll('#utilityButtonsGrid .ut-grid > button').forEach(b => add('u:' + (b.id || (b.getAttribute('onclick') || '').replace(/^window\./, '').slice(0, 60)), b, L('Tool', 'Công cụ')));
+    document.querySelectorAll('.tabs .tab').forEach(b => add('t:' + ((b.getAttribute('onclick') || '').match(/switchTab\('(\w+)'/) || [])[1], b, 'Tab'));
+    return out;
+  }
+  const DEF = ['p:dailyreview', 'u:openDividendIncome()', 'u:openTaxPlan()', 'p:benchmark', 'p:exposure', 'u:openReconcile()'];
+  const pins = () => Array.isArray(P.pins) ? P.pins : DEF;
+  function runTool(t) {
+    t.run();
+    if (t.panel && t.panel !== 'compact') setTimeout(() => { const o = document.querySelector('.st-panel.open'); if (o) o.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' }); }, 250);
+  }
+  function renderPins() {
+    const anchor = $('toggleToolbarBtn'); if (!anchor) return;
+    let row = $('kPinRow');
+    if (!row) { row = document.createElement('div'); row.id = 'kPinRow'; row.setAttribute('data-no-i18n', ''); anchor.parentNode.parentNode.insertBefore(row, anchor.parentNode); }
+    const all = toolList(); row.innerHTML = '';
+    const s = document.createElement('button'); s.type = 'button'; s.className = 'kg-btn main'; s.textContent = L('Search tools', 'Tìm công cụ') + (matchMedia('(pointer: fine)').matches ? ' (Ctrl+K)' : ''); s.onclick = openPalette; row.appendChild(s);
+    pins().forEach(k => { const t = all.find(z => z.key === k); if (!t) return; const b = document.createElement('button'); b.type = 'button'; b.className = 'kg-btn'; b.textContent = t.label; b.onclick = () => runTool(t); row.appendChild(b); });
+  }
+  let palOpen = false;
+  function openPalette() {
+    if (palOpen) return; palOpen = true;
+    const tools = toolList(), own = [...new Set(items().filter(it => sharesOf(it) > 0.0001).map(it => it.symbol))].sort().map(s => ({ key: 's:' + s, label: s, grp: L('Holding', 'Cổ phiếu'), sym: s, run: () => {
+      const fund = (T().mutualFunds || []).some(f => f.symbol === s && sharesOf(f) > 0.0001); T().switchTab(fund ? 'funds' : 'stocks'); setTimeout(() => window.openCardFromTable(s), 200); } }));
+    const all = [...tools, { key: 'x:profile', label: L('My Profile', 'Hồ sơ của tôi'), grp: L('Tool', 'Công cụ'), run: openProfile }, ...own];
+    const d = dialog(`<input class="kp-in" id="kpQ" type="text" autocomplete="off" placeholder="${L('Type a tool or a symbol', 'Gõ tên công cụ hoặc mã cổ phiếu')}" aria-label="${L('Search tools', 'Tìm công cụ')}">
+      <div class="kg-sub" style="margin:8px 0;">${L('Use ☆ to pin a tool under the tabs (up to 6).', 'Bấm ☆ để ghim công cụ dưới thanh tab (tối đa 6).')} <span id="kpMsg" role="status"></span></div><div id="kpList"></div>`, () => { palOpen = false; });
+    const q = d.q('#kpQ'), box = d.q('#kpList'); let cur = 0, hits = [];
+    const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').toLowerCase();
+    const go = t => { d.close(); runTool(t); };
+    const draw = () => {
+      const w = norm(q.value).split(/\s+/).filter(Boolean);
+      hits = all.filter(t => w.every(z => norm(t.label + ' ' + t.key).includes(z)) && (w.length || !t.sym)).sort((a, b) => (norm(b.label) === norm(q.value.trim())) - (norm(a.label) === norm(q.value.trim()))).slice(0, 60);
+      cur = Math.max(0, Math.min(cur, hits.length - 1)); box.innerHTML = '';
+      if (!hits.length) box.innerHTML = '<p class="kg-sub">' + L('No match.', 'Không tìm thấy.') + '</p>';
+      hits.forEach((t, i) => {
+        const l = document.createElement('div'); l.className = 'kp-line' + (i === cur ? ' on' : '');
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'kp-row'; b.innerHTML = esc(t.label) + ' <span class="kg-sub">' + esc(t.grp) + '</span>'; b.onclick = () => go(t); l.appendChild(b);
+        if (!t.sym && t.key !== 'x:profile') {
+          const on = pins().includes(t.key), p = document.createElement('button'); p.type = 'button'; p.className = 'kp-pin'; p.textContent = on ? '★' : '☆'; p.setAttribute('aria-pressed', on); p.setAttribute('aria-label', (on ? L('Unpin ', 'Bỏ ghim ') : L('Pin ', 'Ghim ')) + t.label);
+          p.onclick = () => { const valid = pins().filter(k => tools.some(z => z.key === k));
+            if (!on && valid.length >= 6) { d.q('#kpMsg').textContent = L('Unpin one first.', 'Bỏ ghim một cái trước.'); return; }
+            P.pins = on ? valid.filter(k => k !== t.key) : [...valid, t.key]; d.q('#kpMsg').textContent = ''; draw(); renderPins(); pushProfile(); };
+          l.appendChild(p);
+        }
+        box.appendChild(l);
+      });
+      const o = box.querySelector('.on'); if (o) o.scrollIntoView({ block: 'nearest' });
+    };
+    q.oninput = () => { cur = 0; draw(); };
+    q.onkeydown = e => { if (e.key === 'ArrowDown') { cur++; e.preventDefault(); draw(); } else if (e.key === 'ArrowUp') { cur--; e.preventDefault(); draw(); } else if (e.key === 'Enter' && hits[cur]) { e.preventDefault(); go(hits[cur]); } };
+    draw(); q.focus();
+  }
+  // Capture phase, so the plain "K" (compact view) shortcut doesn't fire too
+  window.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && $('app-container') && $('app-container').offsetParent !== null) { e.preventDefault(); e.stopImmediatePropagation(); openPalette(); }
+  }, true);
+
+  /* ═══ One top bar ═══ */
+  function mergeBar() {
+    const p = $('chart-summary-panel'), tot = $('mini-total-value'), un = $('mini-unrealized');
+    if (!p || !tot || !un || $('kb-total')) return;
+    const mk = (id, label, el) => { const d = document.createElement('div'); d.className = 'summary-pill'; d.id = id; d.innerHTML = '<span class="pill-label">' + label + ':</span> '; const v = document.createElement('span'); v.className = 'pill-value'; v.appendChild(el); d.appendChild(v); return d; };
+    p.insertBefore(mk('kb-total', 'Total', tot), p.firstChild);           // moved, not copied: the old code keeps updating them
+    p.insertBefore(mk('kb-unreal', 'Unrealized P/L', un), $('small-countdown-container'));
+    window.dispatchEvent(new Event('resize'));
+  }
+
+  function hook() {
+    const t = T(); if (!t || t._kDec22) return !!t;
+    t._kDec22 = true;
+    const orig = t.renderPortfolioSummary.bind(t);
+    t.renderPortfolioSummary = function () { const r = orig.apply(null, arguments); try { render(); } catch (e) { console.error('[Glance]', e); } return r; };
+    const st = t.switchTab.bind(t);
+    let done = false;
+    t.switchTab = function (x) { const r = st.apply(null, arguments); if (x === 'target62' && !done) { done = true; setTimeout(applyProfile, 700); } return r; };
+    const lang = window.setAppLang;
+    if (lang) window.setAppLang = function () { const r = lang.apply(null, arguments); whyAt = 0; lastHTML = ''; render(); renderPins(); refreshWhy(); if (window.refreshFundTabWidgets) window.refreshFundTabWidgets(); return r; };
+    new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1 && Object.keys(why).length) paintWhy(n); }))).observe(document.body, { childList: true, subtree: true });
+    return true;
+  }
+  function addProfileButton() {
+    const s = $('settingsBtn'); if (!s || $('kProfileBtn')) return;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'add-btn'; b.id = 'kProfileBtn'; b.textContent = '👤 My Profile'; b.onclick = openProfile; s.parentNode.insertBefore(b, s);
+  }
+  async function start() {
+    mergeBar(); addProfileButton(); renderPins();
+    for (let i = 0; i < 600 && !(hook() && T().userId && items().length); i++) await new Promise(r => setTimeout(r, 500));
+    if (!T() || !T().userId) return;
+    await pullProfile(); renderPins(); applyProfile(); render();
+    await refreshDist(); render(); if (window.refreshFundTabWidgets) window.refreshFundTabWidgets();
+    setTimeout(refreshWhy, 4000);
+    setInterval(() => { if (!document.hidden && T().userId) { refreshWhy(); refreshDist().then(render); } }, 6e5);
+  }
+  window.KGlance = { render, why: () => why }; window.KTools = { open: openPalette }; window.KProfile = { open: openProfile, apply: applyProfile };
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
 <style id="scan-results-popup">
 #scanr-overlay{position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;animation:scanrFade .15s ease}
 @keyframes scanrFade{from{opacity:0}to{opacity:1}}
@@ -27366,6 +27935,10 @@ All¦Tất cả
 Range¦Khoảng thời gian
 Mutual funds price once a day: last close vs the close before¦Quỹ tương hỗ chỉ định giá mỗi ngày một lần: giá đóng cửa gần nhất so với phiên trước
 Expense Ratios¦Tỷ lệ phí
+Total return, distributions included¦Lợi nhuận tổng, đã tính các khoản chia
+Old prices¦Giá cũ
+Some old prices¦Một số giá cũ
+My Profile¦Hồ sơ của tôi
 <0.1% excellent 🟡 0.1–0.5% ok 🔴 >0.5% high¦<0.1% rất tốt 🟡 0.1–0.5% ổn 🔴 >0.5% cao
 Distribution Calendar¦Lịch phân phối
 Rebalance Alerts¦Cảnh báo cân bằng
