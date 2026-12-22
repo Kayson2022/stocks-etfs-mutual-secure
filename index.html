@@ -14039,6 +14039,7 @@ await this.saveData();
   }
 
   // Update performance summary numbers from stockTracker if available
+  window.kUpdateTopBar = () => updateSummaryPanel();
   function updateSummaryPanel() {
     const tracker = window.stockTracker;
     if (!tracker) return;
@@ -14113,12 +14114,14 @@ const todayDispRaw = (plToday !== undefined ? (window.stockTracker && window.sto
       setPill(daily, 'Today:', plToday, todayDisp);
 
 // 1W / 1M (percent)
+const kb = window.KNet && window.KNet.banner ? window.KNet.banner() : undefined;
+if (kb) { if (kb.w !== undefined) pct1w = kb.w; if (kb.m !== undefined) pct1m = kb.m; }
 const wNum = (pct1w !== undefined) ? Number(pct1w) : 0;
 const mNum = (pct1m !== undefined) ? Number(pct1m) : 0;
 const wTxt = (pct1w !== undefined) ? ((wNum>0?'+':'') + wNum.toFixed(2) + '%') : '0.00%';
 const mTxt = (pct1m !== undefined) ? ((mNum>0?'+':'') + mNum.toFixed(2) + '%') : '0.00%';
-setPill(week, '1W:', wNum, wTxt);
-setPill(month, '1M:', mNum, mTxt);
+setPill(week, '1W:', kb === null ? 0 : wNum, kb === null ? '…' : wTxt);
+setPill(month, '1M:', kb === null ? 0 : mNum, kb === null ? '…' : mTxt);
     } catch(e){}
   }
 
@@ -27544,6 +27547,7 @@ body.privacy-mode #kNW svg text.m, body.privacy-mode #kNW table.m td + td, body.
     } catch (e) { pxErr = String(e.message || e); console.warn('[Compare]', e); }
     finally { pxBusy[kind] = false; }
     if (nwOpen && nwMode === 'pct') drawNW();
+    if (kind === 'd' && window.kUpdateTopBar) window.kUpdateTopBar();
   }
   let cmpCache = {};
   function compare(rg) {
@@ -27571,6 +27575,13 @@ body.privacy-mode #kNW svg text.m, body.privacy-mode #kNW table.m td + td, body.
       bm = BM.map(b => { if (!O[b[0]]) return G.map(() => null); const c = fill(O[b[0]], 'd', grid), c0 = c[i0]; return G.map((_, i) => c0 && c[i0 + i] ? (c[i0 + i] / c0 - 1) * 100 : null); });
     }
     return cmpCache[rg] = { X, note, lines: [{ n: L('My portfolio', 'Danh mục của tôi'), c: 'var(--c1)', v: me, w: 3 }, ...BM.map((b, i) => ({ n: b[2], c: b[3], v: bm[i], w: 2 }))] };
+  }
+  // 1W / 1M in the top bar = the same numbers as the chart. undefined: use the old way; null: still loading
+  function banner() {
+    if (window._demoModeActive || !T() || !T().userId || (!px.d && pxErr)) return undefined;
+    if (!px.d) return null;
+    const v = rg => { const c = compare(rg), a = c ? c.lines[0].v.filter(x => x != null) : []; return a.length ? a[a.length - 1] : undefined; };
+    return { w: v('1W'), m: v('1M') };
   }
   /* ── $ value ── */
   function dollars(rg) {
@@ -27849,10 +27860,11 @@ body.privacy-mode #kNW svg text.m, body.privacy-mode #kNW table.m td + td, body.
     await Promise.all([pullNH(), refreshEst()]); render(); setTimeout(recordNH, 15000);
     window.addEventListener('resize', () => { clearTimeout(drawNW._t); drawNW._t = setTimeout(drawNW, 200); });
     await refreshDist(); render(); if (window.refreshFundTabWidgets) window.refreshFundTabWidgets();
-    setTimeout(refreshWhy, 4000);
+    setTimeout(refreshWhy, 4000); if (!px.d) loadPx('d');
+    setInterval(() => { if (!document.hidden && T().userId && !window._demoModeActive) loadPx('d'); }, 18e5);
     setInterval(() => { if (!document.hidden && T().userId) { refreshWhy(); refreshDist().then(render); refreshEst().then(recordNH); } }, 6e5);
   }
-  window.KGlance = { render, why: () => why }; window.KNet = { record: recordNH, data: () => NH, compare, dollars, load: loadPx }; window.KTools = { open: openPalette }; window.KProfile = { open: openProfile, apply: applyProfile };
+  window.KGlance = { render, why: () => why }; window.KNet = { record: recordNH, data: () => NH, compare, dollars, load: loadPx, banner }; window.KTools = { open: openPalette }; window.KProfile = { open: openProfile, apply: applyProfile };
   if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
 })();
 </script>
