@@ -354,6 +354,14 @@ window.yahooPrevClose = function (meta, json) {
 };
 /* 2026-12-22: about 6 AM ET Yahoo starts a new day for funds and reports a change of 0, while stocks still show
    the last session until 9:30. Keep each fund's own last-session change until the market opens. */
+/* 2026-12-22: address for email backups and PIN resets. Set in Settings and kept in the account (users/{uid}.userProfile),
+   with a copy on this device for the lock screen. Falls back to the signed-in Google address. */
+window.kBackupEmail = function () {
+  var e = '';
+  try { e = String((JSON.parse(localStorage.getItem('kProfile') || '{}') || {}).backupEmail || '').trim(); } catch (_) {}
+  if (!e) { try { e = String((window._auth && window._auth.currentUser && window._auth.currentUser.email) || ''); } catch (_) {} }
+  return e;
+};
 window.keepFundChange = function (it) {
   if (!it || !window.isMutualFundItem(it) || !it.navSession || !(Number(it.price) > 0)) return;
   const ch = Number(it.change) || 0;
@@ -5620,6 +5628,12 @@ document.getElementById('stToolbarRow').addEventListener('click', function(e) {
 </div>
 <small id="alBioStatus">Checking this device…</small>
 </div>
+<div class="transaction-input-group">
+<label for="kBackupEmailInput">Email for backups and PIN reset:</label>
+<input class="search-input" id="kBackupEmailInput" type="email" autocomplete="email" placeholder="you@example.com"/>
+<small id="kBackupEmailMsg" role="status">Saved in your account, not in the app code.</small>
+<div style="margin-top:8px;"><button type="button" class="kg-btn" id="kBackupEmailTest">Save and send a test email</button></div>
+</div>
 <button class="add-btn" id="modal-save-settings-btn">Save Settings</button>
 </div>
 </div>
@@ -8897,7 +8911,7 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
             _emailjsServiceId()  { return 'service_9jnoib6'; }
             _emailjsTemplateId() { return 'template_wbsgl1q'; }
             _emailjsPublicKey()  { return 'I15gJm9MKxGRBd9CQ'; }
-            _backupEmail()       { return 'khanhjunkemails@gmail.com'; }
+            _backupEmail()       { return window.kBackupEmail(); }   // Settings > Backup email
             _backupIntervalMs()  { return 24 * 60 * 60 * 1000; } // Every 24 hours
 
             getBackupData() {
@@ -22633,7 +22647,6 @@ document.addEventListener('click', function(e) {
   var EJS_SVC  = 'service_9jnoib6';
   var EJS_TPL  = 'template_wbsgl1q';
   var EJS_KEY  = 'I15gJm9MKxGRBd9CQ';
-  var RESET_TO = 'khanhjunkemails@gmail.com';
 
   function getTimeoutMs() {
     return parseFloat(localStorage.getItem(TIMEOUT_KEY) || DEFAULT_SECS) * 1000;
@@ -22872,6 +22885,12 @@ document.addEventListener('click', function(e) {
     if (t) t.textContent = 'PIN Reset';
     if (s) s.textContent = 'Check your email for the code';
 
+    var RESET_TO = window.kBackupEmail();
+    if (!RESET_TO) {   // never send a code nowhere
+      if (msg) msg.textContent = 'No backup email is saved on this device yet. Open the app online once, then try again.';
+      resetCode = null;
+      return;
+    }
     // Generate 6-digit code
     resetCode = String(Math.floor(100000 + Math.random() * 900000));
 
@@ -22890,7 +22909,7 @@ document.addEventListener('click', function(e) {
         backup_date:  new Date().toLocaleString(),
         backup_json:  '🔐 Your PIN reset code is:\n\n  ' + resetCode + '\n\nEnter this code in the app to set a new PIN.\nExpires in 10 minutes.'
       }).then(function() {
-        if (msg) msg.textContent = 'Code sent to ' + RESET_TO + '. Enter it below:';
+        if (msg) msg.textContent = 'Code sent to ' + RESET_TO.replace(/^(.{2}).*@/, '$1***@') + '. Enter it below:';
       }, function(err) {
         if (msg) msg.textContent = '⚠️ Email failed. Try again.';
         resetCode = null;
@@ -26692,7 +26711,7 @@ window.exportYahooPortfolio = function () {
       };
     });
     var prompt =
-      'You are a careful portfolio analyst for a retail investor (Khanh). Today is ' + new Date().toDateString() + '. ' +
+      'You are a careful portfolio analyst for a retail investor. Today is ' + new Date().toDateString() + '. ' +
       'Total portfolio value is about ' + fmtMoney(totalValue) + '. Review ONLY the holdings in the JSON below.\n' +
       'MARKET CONTEXT (benchmarks, % change): ' + (marketLine(market) || 'not available') + '\n\n' +
       'Rules:\n' +
@@ -27777,6 +27796,30 @@ body.privacy-mode #kNW svg text.m, body.privacy-mode #kNW table.m td + td, body.
     };
   }
 
+  /* ═══ Email for backups and PIN reset ═══ */
+  function setupEmail() {
+    const inp = $('kBackupEmailInput'), msg = $('kBackupEmailMsg'), test = $('kBackupEmailTest'), saveBtn = $('modal-save-settings-btn'); if (!inp || !test) return;
+    const say = t => { msg.textContent = t; };
+    const save = async () => {
+      const v = inp.value.trim();
+      if (v === (P.backupEmail || '') || (!P.backupEmail && v === window.kBackupEmail())) return true;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { say(L('Enter a full email address.', 'Nhập đầy đủ địa chỉ email.')); return false; }
+      P.backupEmail = v; await pushProfile(); say(L('Saved.', 'Đã lưu.')); return true;
+    };
+    const fill = () => { if (document.activeElement !== inp) inp.value = window.kBackupEmail(); };
+    ($('settingsBtn') || inp).addEventListener('click', () => setTimeout(fill, 50)); fill();
+    if (saveBtn) saveBtn.addEventListener('click', save, true);
+    test.onclick = async () => {
+      if (!(await save())) return;
+      const t = T(), to = window.kBackupEmail(); if (!to || typeof emailjs === 'undefined') { say(L('Email is not available right now.', 'Hiện chưa gửi email được.')); return; }
+      test.disabled = true; say(L('Sending…', 'Đang gửi…'));
+      try { emailjs.init(t._emailjsPublicKey()); await emailjs.send(t._emailjsServiceId(), t._emailjsTemplateId(), { to_email: to, email: to, name: 'Stocks App', title: 'Stocks App: test email', subject: 'Stocks App: test email', message: 'Backups and PIN reset codes will arrive here.', record_count: 'TEST', backup_date: new Date().toLocaleString(), backup_json: 'This is a test. No portfolio data is included.' });
+        say(L('Sent to ', 'Đã gửi tới ') + to + L('. Check that inbox.', '. Kiểm tra hộp thư đó.')); }
+      catch (e) { console.warn('[Email test]', e); say(L('Could not send. Try again later.', 'Không gửi được. Thử lại sau.')); }
+      test.disabled = false;
+    };
+  }
+
   /* ═══ Pinned tools + Ctrl+K ═══ */
   const clean = s => String(s).replace(/\s+/g, ' ').trim();
   function toolList() {
@@ -27868,7 +27911,7 @@ body.privacy-mode #kNW svg text.m, body.privacy-mode #kNW table.m td + td, body.
     const b = document.createElement('button'); b.type = 'button'; b.className = 'add-btn'; b.id = 'kProfileBtn'; b.textContent = '👤 My Profile'; b.onclick = openProfile; s.parentNode.insertBefore(b, s);
   }
   async function start() {
-    mergeBar(); addProfileButton(); renderPins();
+    mergeBar(); addProfileButton(); renderPins(); setupEmail();
     for (let i = 0; i < 600 && !(hook() && T().userId && items().length); i++) await new Promise(r => setTimeout(r, 500));
     if (!T() || !T().userId) return;
     await pullProfile(); renderPins(); applyProfile(); render();
@@ -27879,7 +27922,7 @@ body.privacy-mode #kNW svg text.m, body.privacy-mode #kNW table.m td + td, body.
     setInterval(() => { if (!document.hidden && T().userId && !window._demoModeActive) loadPx('d'); }, 18e5);
     setInterval(() => { if (!document.hidden && T().userId) { refreshWhy(); refreshDist().then(render); refreshEst().then(recordNH); } }, 6e5);
   }
-  window.KGlance = { render, why: () => why }; window.KNet = { record: recordNH, data: () => NH, compare, dollars, load: loadPx, banner }; window.KTools = { open: openPalette }; window.KProfile = { open: openProfile, apply: applyProfile };
+  window.KGlance = { render, why: () => why }; window.KNet = { record: recordNH, data: () => NH, compare, dollars, load: loadPx, banner }; window.KTools = { open: openPalette }; window.KProfile = { open: openProfile, apply: applyProfile, setBackupEmail: async v => { P.backupEmail = String(v).trim(); await pushProfile(); return window.kBackupEmail(); } };
   if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
 })();
 </script>
@@ -28209,6 +28252,9 @@ Mutual funds price once a day: last close vs the close before¦Quỹ tương h�
 Expense Ratios¦Tỷ lệ phí
 Total return, distributions included¦Lợi nhuận tổng, đã tính các khoản chia
 Old prices¦Giá cũ
+Email for backups and PIN reset:¦Email nhận backup và mã đặt lại PIN:
+Saved in your account, not in the app code.¦Lưu trong tài khoản của bạn, không nằm trong code.
+Save and send a test email¦Lưu và gửi thử một email
 Estimated. Last real prices¦Ước tính. Giá thật gần nhất
 Some old prices¦Một số giá cũ
 My Profile¦Hồ sơ của tôi

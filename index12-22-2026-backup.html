@@ -8877,7 +8877,7 @@ return { success: false, symbol, reason: `Alpha Vantage Error: ${error.message}`
             _emailjsServiceId()  { return 'service_9jnoib6'; }
             _emailjsTemplateId() { return 'template_wbsgl1q'; }
             _emailjsPublicKey()  { return 'I15gJm9MKxGRBd9CQ'; }
-            _backupEmail()       { return 'khanhjunkemails@gmail.com'; }
+            _backupEmail()       { return ''; }
             _backupIntervalMs()  { return 24 * 60 * 60 * 1000; } // Every 24 hours
 
             getBackupData() {
@@ -22602,7 +22602,7 @@ document.addEventListener('click', function(e) {
   var EJS_SVC  = 'service_9jnoib6';
   var EJS_TPL  = 'template_wbsgl1q';
   var EJS_KEY  = 'I15gJm9MKxGRBd9CQ';
-  var RESET_TO = 'khanhjunkemails@gmail.com';
+  var RESET_TO = '';
 
   function getTimeoutMs() {
     return parseFloat(localStorage.getItem(TIMEOUT_KEY) || DEFAULT_SECS) * 1000;
