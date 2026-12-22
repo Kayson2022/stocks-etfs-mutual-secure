@@ -14101,7 +14101,8 @@ function setPill(el, label, value, display){
 
 // Today (currency)
 const todayDispRaw = (plToday !== undefined ? (window.stockTracker && window.stockTracker.formatCurrency ? window.stockTracker.formatCurrency(plToday) : fmtPillCurrency(plToday)) : '$0.00');
-      const todayDisp = normalizeCurrencyDisplay(todayDispRaw, plToday);
+      // whole dollars in the top bar (2026-12-22)
+      const todayDisp = (window.kMoney0 && Number.isFinite(Number(plToday))) ? window.kMoney0(Number(plToday)) : normalizeCurrencyDisplay(todayDispRaw, plToday);
       setPill(daily, 'Today:', plToday, todayDisp);
 
 // 1W / 1M (percent)
@@ -27087,13 +27088,21 @@ body.privacy-mode #kb-total .pill-value, body.privacy-mode #kb-unreal .pill-valu
 .kg-btn:hover { border-color:var(--accent-primary,#0ea5e9); }
 .kg-btn:focus-visible, .kp-in:focus-visible, .kp-row:focus-visible { outline:2px solid var(--accent-primary,#0ea5e9); outline-offset:2px; }
 .kg-btn.main { background:#0369a1; border-color:#0369a1; color:#fff; }
-.kg-btn[aria-pressed="false"] { opacity:0.6; text-decoration:line-through; }
 .kg-att { list-style:none; margin:6px 0 0; padding:0; }
 .kg-att li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 12px; padding:6px 0; border-top:1px solid var(--k-border, var(--border-color)); font-size:0.85rem; line-height:1.45; }
 .kg-att li:first-child { border-top:0; }
 .kg-att .kg-t { flex:1 1 240px; min-width:0; } .kg-att .kg-acts { display:flex; flex-wrap:wrap; gap:6px; }
 .kg-why { font-size:0.78rem; line-height:1.4; margin:6px 0; padding:6px 10px; border-radius:8px; background:var(--k-surface-2, var(--bg-tertiary)); color:var(--k-text, var(--text-primary)); }
 body.privacy-mode .kg-money { filter:blur(5px); user-select:none; }
+.kg-boxes { display:grid; grid-template-columns:repeat(auto-fill,minmax(128px,1fr)); gap:8px; margin-top:10px; }
+.kg-box { display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-start; gap:2px; text-align:left; font:inherit; padding:9px 12px; border-radius:10px; border:1px solid var(--k-border, var(--border-color)); background:var(--k-surface-2, var(--bg-tertiary)); color:var(--k-text, var(--text-primary)); }
+button.kg-box { cursor:pointer; } button.kg-box:hover { border-color:var(--accent-primary,#0ea5e9); }
+button.kg-box:focus-visible { outline:2px solid var(--accent-primary,#0ea5e9); outline-offset:2px; }
+.kg-box.info { border-style:dashed; background:transparent; }
+.kg-bl { font-size:0.75rem; font-weight:600; color:var(--k-muted, var(--text-secondary)); }
+.kg-bv { font-size:1.05rem; font-weight:800; font-variant-numeric:tabular-nums; }
+.kg-bs { font-size:0.72rem; line-height:1.4; color:var(--k-muted, var(--text-secondary)); }
+.kg-box[aria-pressed="false"] { border-style:dashed; background:transparent; } .kg-box[aria-pressed="false"] .kg-bv { font-weight:500; text-decoration:line-through; }
 /* 3. pinned tools */
 #kPinRow { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 10px; }
 /* 4. dialogs */
@@ -27124,7 +27133,11 @@ body.privacy-mode .kg-money { filter:blur(5px); user-select:none; }
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
   const money = n => T() ? T().formatCurrency(+n || 0) : '$' + (+n || 0).toFixed(2);
   const M = n => '<span class="kg-money">' + esc(money(n)) + '</span>';
-  const signed = n => '<span class="kg-money ' + (n >= 0 ? 'kg-pos' : 'kg-neg') + '">' + (n >= 0 ? '+' : '') + esc(money(n)) + '</span>';
+  // whole dollars, for the boxes and the top bar
+  const money0 = n => { n = +n || 0; try { return (n * (window._fxRate || 1)).toLocaleString(window._fxLocale || 'en-US', { style: 'currency', currency: window._fxCode || 'USD', maximumFractionDigits: 0 }); } catch (e) { return money(n); } };
+  window.kMoney0 = money0;
+  const M0 = n => '<span class="kg-money">' + esc(money0(n)) + '</span>';
+  const signed0 = n => '<span class="kg-money ' + (n >= 0 ? 'kg-pos' : 'kg-neg') + '">' + (n >= 0 ? '+' : '') + esc(money0(n)) + '</span>';
   const pct = n => (n >= 0 ? '+' : '') + (+n).toFixed(2) + '%';
   const DAY = 864e5;
   const etDay = ms => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
@@ -27390,7 +27403,7 @@ body.privacy-mode .kg-money { filter:blur(5px); user-select:none; }
   }
 
   /* ═══ At a glance ═══ */
-  const PARTS = [['brk', 'Brokerage', 'Brokerage'], ['k401', '401(k)', '401(k)'], ['p529', '529', '529'], ['cash', 'Cash', 'Cash']];
+  const PARTS = [['brk', 'Brokerage', 'Brokerage'], ['k401', '401(k)', '401(k)'], ['p529', '529 College', '529 đại học'], ['cash', 'Cash', 'Cash']];
   function worth() {
     const t = T(), k = window._k401Link, a = t.calculateSummaryMetrics(t.stocks || []), b = t.calculateSummaryMetrics(t.mutualFunds || []);
     const s4 = k && k.summary && k.summary['401(k)'], s5 = k && k.summary && k.summary['529 College Saving'];
@@ -27398,7 +27411,9 @@ body.privacy-mode .kg-money { filter:blur(5px); user-select:none; }
     const d = { brk: a.totalPLToday + b.totalPLToday, k401: s4 ? s4.today : 0, p529: s5 ? s5.today : 0, cash: 0 };
     const on = Object.assign({ brk: true, k401: true, p529: true, cash: true }, P.nw);
     let total = 0, today = 0; PARTS.forEach(([key]) => { if (on[key] && v[key] != null) { total += v[key]; today += d[key]; } });
-    return { v, on, total, today, s4, s5 };
+    // ETFs alone: already inside Brokerage, so shown but never added to the total
+    const el = (t.stocks || []).concat(t.mutualFunds || []).filter(it => window.classifyAsset(it, t) === 'etf'), em = t.calculateSummaryMetrics(el);
+    return { v, on, total, today, s4, s5, etf: { n: em.activeCount, v: em.totalCurrentValue, d: em.totalPLToday } };
   }
   let showAll = false;
   function attention(w) {
@@ -27426,10 +27441,11 @@ body.privacy-mode .kg-money { filter:blur(5px); user-select:none; }
     box.style.display = '';
     const w = worth(), att = attention(w), closed = !!lsGet('kGlanceClosed', false), shown = showAll ? att : att.slice(0, 3);
     const off = PARTS.filter(([k]) => w.v[k] == null).length > 0;
-    const html = `<div class="kg-head"><div class="kg-title">${L('At a glance', 'Tóm tắt')}${closed ? ` <span class="kg-sub">${M(w.total)} · ${att.length} ${L('to check', 'việc cần xem')}</span>` : ''}</div>
+    const html = `<div class="kg-head"><div class="kg-title">${L('At a glance', 'Tóm tắt')}${closed ? ` <span class="kg-sub">${M0(w.total)} · ${att.length} ${L('to check', 'việc cần xem')}</span>` : ''}</div>
       <button type="button" class="kg-btn" data-kclose aria-expanded="${!closed}">${closed ? L('Show', 'Mở') : L('Hide', 'Thu gọn')}</button></div>` + (closed ? '' :
-      `<div class="kg-body"><div><div class="kg-lbl">Net worth</div><div class="kg-big">${M(w.total)}</div><div class="kg-sub">${signed(w.today)} ${L('today', 'hôm nay')}</div>
-        <div class="kg-chips">${PARTS.map(([k, en, vi]) => w.v[k] == null ? '' : `<button type="button" class="kg-btn" data-knw="${k}" aria-pressed="${!!w.on[k]}">${L(en, vi)} ${M(w.v[k])}</button>`).join('')}</div>
+      `<div class="kg-body"><div><div class="kg-lbl">Net worth</div><div class="kg-big">${M0(w.total)}</div><div class="kg-sub">${signed0(w.today)} ${L('today', 'hôm nay')}</div>
+        <div class="kg-boxes">${PARTS.map(([k, en, vi]) => w.v[k] == null ? '' : `<button type="button" class="kg-box" data-knw="${k}" aria-pressed="${!!w.on[k]}"><span class="kg-bl">${L(en, vi)}</span><span class="kg-bv">${M0(w.v[k])}</span>${w.on[k] ? '' : `<span class="kg-bs">${L('Not counted', 'Không tính')}</span>`}</button>`).join('')}
+        ${w.etf.n ? `<div class="kg-box info"><span class="kg-bl">ETFs</span><span class="kg-bv">${M0(w.etf.v)}</span><span class="kg-bs">${signed0(w.etf.d)} ${L('today', 'hôm nay')}<br>${L('part of Brokerage', 'nằm trong Brokerage')}</span></div>` : ''}</div>
         ${off ? `<div class="kg-sub" style="margin-top:8px;">${L('Connect the 401k app (401(k) & 529 tab) to add 401(k), 529 and cash.', 'Kết nối 401k app (tab 401(k) & 529) để cộng 401(k), 529 và cash.')}</div>` : ''}</div>
       <div><div class="kg-lbl">${L('Needs attention', 'Cần chú ý')}${att.length ? ' (' + att.length + ')' : ''}</div>
         ${att.length ? `<ul class="kg-att">${shown.map(a => `<li><span class="kg-t">${a.html}</span>${a.acts ? `<div class="kg-acts">${a.acts}</div>` : ''}</li>`).join('')}</ul>` : `<p class="kg-sub">${L('Nothing right now.', 'Hiện không có gì.')}</p>`}
