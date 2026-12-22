@@ -27116,14 +27116,16 @@ button.kg-box:focus-visible { outline:2px solid var(--accent-primary,#0ea5e9); o
 .kg-news { display:block; margin-top:3px; color:var(--accent-primary-text, #0369a1); text-decoration:underline; text-underline-offset:2px; font-weight:600; overflow-wrap:anywhere; }
 body.dark-mode .kg-news { color:#7dd3fc; } .kg-news .kg-sub { font-weight:400; }
 /* net worth chart (series colors: validated pair, light / dark) */
-#kNW { --c1:#257de0; --c2:#f47230; margin-top:14px; border-top:1px solid var(--k-border, var(--border-color)); padding-top:12px; position:relative; }
-body.dark-mode #kNW { --c1:#338ced; --c2:#e76624; }
-#kNW svg { display:block; width:100%; height:230px; touch-action:pan-y; } #kNW text { fill:var(--k-muted, var(--text-secondary)); font-size:11px; font-variant-numeric:tabular-nums; }
+#kNW { --c1:#257de0; --c2:#f47230; --c3:#00b894; --c4:#a8328f; margin-top:14px; border-top:1px solid var(--k-border, var(--border-color)); padding-top:12px; position:relative; }
+body.dark-mode #kNW { --c1:#338ced; --c2:#e76624; --c3:#00a888; --c4:#d65cc0; }
+#kNW .gl.zero { stroke:var(--k-muted, var(--text-secondary)); }
+#kNW .leg b { font-variant-numeric:tabular-nums; } #kNW .tip i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:6px; }
+#kNW svg { display:block; width:100%; height:260px; touch-action:pan-y; } #kNW text { fill:var(--k-muted, var(--text-secondary)); font-size:11px; font-variant-numeric:tabular-nums; }
 #kNW .gl { stroke:var(--k-border, var(--border-color)); stroke-width:1; } #kNW .ln { fill:none; stroke-width:2; stroke-linejoin:round; }
 #kNW .leg { display:flex; flex-wrap:wrap; gap:14px; font-size:0.78rem; margin:8px 0 4px; } #kNW .leg i { display:inline-block; width:14px; height:3px; border-radius:2px; vertical-align:middle; margin-right:6px; }
 #kNW .tip { position:absolute; pointer-events:none; background:var(--k-surface, var(--bg-secondary)); border:1px solid var(--k-border, var(--border-color)); border-radius:8px; padding:6px 10px; font-size:0.78rem; line-height:1.5; box-shadow:0 4px 14px rgba(0,0,0,.18); white-space:nowrap; z-index:2; }
 #kNW table { border-collapse:collapse; font-size:0.78rem; margin-top:6px; } #kNW td, #kNW th { padding:3px 14px 3px 0; text-align:right; font-variant-numeric:tabular-nums; } #kNW td:first-child, #kNW th:first-child { text-align:left; }
-body.privacy-mode #kNW svg text, body.privacy-mode #kNW td + td, body.privacy-mode #kNW .tip { filter:blur(5px); user-select:none; }
+body.privacy-mode #kNW svg text.m, body.privacy-mode #kNW table.m td + td, body.privacy-mode #kNW .tip.m { filter:blur(5px); user-select:none; }
 /* 3. pinned tools */
 #kPinRow { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 10px; }
 /* 4. dialogs */
@@ -27503,37 +27505,117 @@ body.privacy-mode #kNW svg text, body.privacy-mode #kNW td + td, body.privacy-mo
     try { await x[0].setDoc(x[1], { days: { [day]: rec } }, { merge: true }); } catch (e) { console.warn('[NetWorth] save failed', e); }
     render();
   }
-  function nwSeries() {
-    const on = Object.assign({ brk: true, k401: true, p529: true, cash: true }, P.nw), days = { '1M': 31, '6M': 183, '1Y': 366 }[nwRange] || 1e5, from = etDay(Date.now() - days * DAY);
-    const brk = {}; ((T() && T().portfolioHistory) || []).forEach(h => { const d = String(h.date).slice(0, 10), v = +(h.value || h.totalValue); const wd = new Date(noon(d)).getUTCDay(); if (v > 0 && wd && wd !== 6 && d <= window.currentSessionKey()) brk[d] = v; });
-    const net = {}; Object.entries(NH || {}).forEach(([d, x]) => { net[d] = (on.brk ? x.b : 0) + (on.k401 ? x.k : 0) + (on.p529 ? x.p : 0) + (on.cash ? x.c : 0); if (x.b > 0) brk[d] = x.b; });
-    const all = [...new Set([...Object.keys(brk), ...Object.keys(net)])].filter(d => d >= from).sort();
-    return all.map(d => ({ d, b: brk[d] || null, n: net[d] || null, e: NH && NH[d] && NH[d].e }));
+  const RANGES = ['1D', '1W', '1M', '6M', 'YTD', '1Y', '3Y', '5Y', 'ALL'];
+  let nwMode = lsGet('kNWMode', 'pct'); if (!RANGES.includes(nwRange)) nwRange = '1Y';
+  // First day shown for a range; the point on or before it is the starting line
+  function rangeStart(rg, sess) {
+    const d = new Date(noon(sess)), y = d.getUTCFullYear(), back = (m) => { const q = new Date(d), day = q.getUTCDate(); q.setUTCDate(1); q.setUTCMonth(q.getUTCMonth() - m); q.setUTCDate(Math.min(day, new Date(Date.UTC(q.getUTCFullYear(), q.getUTCMonth() + 1, 0)).getUTCDate())); return q.toISOString().slice(0, 10); };
+    return { '1W': new Date(d - 7 * DAY).toISOString().slice(0, 10), '1M': back(1), '6M': back(6), 'YTD': (y - 1) + '-12-31', '1Y': back(12), '3Y': back(36), '5Y': back(60), 'ALL': '0000' }[rg];
+  }
+  /* ── % vs market ──
+     Return of the shares held on each day (time-weighted), so deposits and withdrawals don't count as
+     gains or losses. Prices include dividends, and the three indexes are measured the same way. */
+  const BM = [['SPY', '^GSPC', 'S&P 500', 'var(--c2)'], ['ONEQ', '^IXIC', 'Nasdaq', 'var(--c3)'], ['DIA', '^DJI', 'Dow', 'var(--c4)']];
+  const px = { d: null, w: null, i: null }; const pxBusy = {}; let pxErr = '';
+  async function pool(list, n, fn) { const q = list.slice(); await Promise.all(Array.from({ length: n }, async () => { while (q.length) { const x = q.shift(); try { await fn(x); } catch (e) { console.warn('[Compare]', x, e); } } })); }
+  const allTx = () => { const by = {}; items().forEach(it => { const s = String(it.symbol).toUpperCase(); (it.transactions || []).forEach(t => { if (t.type === 'buy' || t.type === 'sell') (by[s] = by[s] || []).push({ d: txDay(t), q: (t.type === 'buy' ? 1 : -1) * (+t.shares || 0) }); }); }); return by; };
+  async function loadPx(kind) {
+    if (pxBusy[kind]) return; pxBusy[kind] = true;
+    try {
+      const tx = allTx(), syms = Object.keys(tx), out = {}, funds = new Set(((T() || {}).mutualFunds || []).map(f => String(f.symbol).toUpperCase()));
+      if (kind === 'i') {
+        const st = syms.filter(s => !funds.has(s) && tx[s].reduce((a, t) => a + t.q, 0) > 1e-4), groups = []; for (let i = 0; i < st.length; i += 15) groups.push(st.slice(i, i + 15)); groups.push(BM.map(b => b[1]));
+        await pool(groups, 5, async g => {
+          const res = await fetch(window.YQ('https://query1.finance.yahoo.com/v8/finance/spark?symbols=' + encodeURIComponent(g.join(',')) + '&range=1d&interval=5m'), { cache: 'no-store' }); if (!res.ok) throw new Error('HTTP ' + res.status);
+          Object.entries(await res.json()).forEach(([s, x]) => { if (x && x.timestamp && x.close) out[s] = { pc: +(x.chartPreviousClose || x.previousClose), a: x.timestamp.map((t, i) => ({ t, c: x.close[i] })).filter(z => z.c > 0) }; });
+        });
+      } else {
+        const first = Math.min(...syms.map(s => Date.parse(tx[s].reduce((a, t) => t.d < a ? t.d : a, '9999'))).filter(isFinite)), now = Math.floor(Date.now() / 1000);
+        const p1 = Math.floor(kind === 'd' ? now - 400 * 86400 : Math.min(first / 1000 - 21 * 86400, now - 5.2 * 365 * 86400));
+        await pool([...BM.map(b => b[0]), ...syms], 8, async s => {
+          const x = await chart(s, 'interval=' + (kind === 'd' ? '1d' : '1wk') + '&period1=' + p1 + '&period2=' + now), adj = ((x.indicators.adjclose || [])[0] || {}).adjclose || x.indicators.quote[0].close;
+          let a = (x.timestamp || []).map((t, i) => ({ ts: t, close: adj[i] })).filter(z => z.close > 0);
+          if (funds.has(s)) a = window.FundDist.adjust(s, a, eventsOf(x));
+          out[s] = a.map(z => ({ d: etDay(z.ts * 1000), c: z.close }));
+        });
+      }
+      if (!out[BM[0][kind === 'i' ? 1 : 0]]) throw new Error('no index data');
+      px[kind] = { at: Date.now(), out }; pxErr = ''; cmpCache = {};
+    } catch (e) { pxErr = String(e.message || e); console.warn('[Compare]', e); }
+    finally { pxBusy[kind] = false; }
+    if (nwOpen && nwMode === 'pct') drawNW();
+  }
+  let cmpCache = {};
+  function compare(rg) {
+    const kind = rg === '1D' ? 'i' : ['3Y', '5Y', 'ALL'].includes(rg) ? 'w' : 'd', P0 = px[kind];
+    if (!P0) return null;
+    if (cmpCache[rg]) return cmpCache[rg];
+    const tx = allTx(), O = P0.out, fill = (a, key, grid) => { let j = -1; return grid.map(g => { while (j + 1 < a.length && a[j + 1][key] <= g) j++; return j < 0 ? null : a[j].c; }); };
+    let X, me, bm, note = '';
+    if (kind === 'i') {
+      const G = O['^GSPC'].a.map(z => z.t), sess = etDay(G[0] * 1000), hold = Object.keys(tx).filter(s => O[s] && O[s].pc > 0).map(s => ({ q: tx[s].reduce((a, t) => a + (t.d < sess ? t.q : 0), 0), pc: O[s].pc, v: fill(O[s].a, 't', G) })).filter(h => h.q > 1e-4), base = hold.reduce((a, h) => a + h.q * h.pc, 0);
+      X = G.map(t => t * 1000); me = G.map((_, i) => base ? (hold.reduce((a, h) => a + h.q * (h.v[i] == null ? h.pc : h.v[i]), 0) / base - 1) * 100 : null);
+      bm = BM.map(b => O[b[1]] ? fill(O[b[1]].a, 't', G).map(c => c == null ? 0 : (c / O[b[1]].pc - 1) * 100) : G.map(() => null));
+      note = L('Stocks and ETFs only: mutual funds price once a day.', 'Chỉ tính cổ phiếu và ETF: quỹ tương hỗ chỉ có giá mỗi ngày một lần.');
+    } else {
+      const grid = O.SPY.map(z => z.d), names = Object.keys(tx).filter(s => O[s] && O[s].length).map(s => ({ t: tx[s], c: fill(O[s], 'd', grid) })), R = [], val = [];
+      let cum = null, start = -1;
+      grid.forEach((d, i) => { let a = 0, b = 0;
+        if (i) names.forEach(n => { const p0 = n.c[i - 1], p1 = n.c[i]; if (p0 == null || p1 == null) return; let q = 0; n.t.forEach(t => { if (t.d < d) q += t.q; }); if (q > 1e-6) { a += q * p0; b += q * p1; } });
+        if (a > 0) { if (cum == null) { cum = 1; start = i - 1; R[i - 1] = 1; } cum *= b / a; } R[i] = cum; val[i] = b; });
+      const from = rangeStart(rg, grid[grid.length - 1]); let i0 = 0; grid.forEach((d, i) => { if (d <= from) i0 = i; });
+      if (start > i0) { i0 = start; note = L('Your first trade in this app is from ', 'Giao dịch đầu tiên trong app là ') + new Date(noon(grid[start])).toLocaleDateString(L('en-US', 'vi-VN'), { month: 'short', year: 'numeric' }) + L(', so every line starts there. ', ', nên mọi đường bắt đầu từ đó. '); }
+      const small = val.findIndex((v, i) => i > i0 && v >= 0.1 * val[val.length - 1]);
+      if (small > i0 + 4) note += L('Before ', 'Trước ') + new Date(noon(grid[small])).toLocaleDateString(L('en-US', 'vi-VN'), { month: 'short', year: 'numeric' }) + L(' the trades in this app add up to under 10% of today\'s holdings, so read the early part with care.', ', các giao dịch trong app chưa tới 10% số đang giữ hôm nay, nên phần đầu chỉ để tham khảo.');
+      const G = grid.slice(i0); X = G.map(noon); me = G.map((_, i) => R[i0 + i] == null ? null : (R[i0 + i] / R[i0] - 1) * 100);
+      bm = BM.map(b => { if (!O[b[0]]) return G.map(() => null); const c = fill(O[b[0]], 'd', grid), c0 = c[i0]; return G.map((_, i) => c0 && c[i0 + i] ? (c[i0 + i] / c0 - 1) * 100 : null); });
+    }
+    return cmpCache[rg] = { X, note, lines: [{ n: L('My portfolio', 'Danh mục của tôi'), c: 'var(--c1)', v: me, w: 3 }, ...BM.map((b, i) => ({ n: b[2], c: b[3], v: bm[i], w: 2 }))] };
+  }
+  /* ── $ value ── */
+  function dollars(rg) {
+    const on = Object.assign({ brk: true, k401: true, p529: true, cash: true }, P.nw), sess = window.currentSessionKey();
+    const brk = {}, net = {}; ((T() && T().portfolioHistory) || []).forEach(h => { const d = String(h.date).slice(0, 10), v = +(h.value || h.totalValue), wd = new Date(noon(d)).getUTCDay(); if (v > 0 && wd && wd !== 6 && d <= sess) brk[d] = v; });
+    Object.entries(NH || {}).forEach(([d, x]) => { net[d] = (on.brk ? x.b : 0) + (on.k401 ? x.k : 0) + (on.p529 ? x.p : 0) + (on.cash ? x.c : 0); if (x.b > 0) brk[d] = x.b; });
+    let all = [...new Set([...Object.keys(brk), ...Object.keys(net)])].sort(); const from = rg === '1D' ? null : rangeStart(rg, sess);
+    all = from == null ? all.slice(-2) : all.filter((d, i) => d >= from || (all[i + 1] && all[i + 1] > from)); if (from && all.length > 2 && all[0] < from && all[1] === from) all.shift();
+    const f = Object.keys(NH || {}).sort()[0];
+    return { X: all.map(noon), est: all.map(d => NH && NH[d] && NH[d].e), note: f ? L('Net worth is recorded from ', 'Net worth được ghi từ ngày ') + dLabel(f) + L(', one point per trading day. Brokerage uses the history this app already had.', ', mỗi ngày giao dịch một điểm. Brokerage dùng lịch sử app đã có sẵn.') : L('Net worth starts recording once the 401k app is connected.', 'Net worth bắt đầu ghi khi kết nối 401k app.'),
+      lines: [{ n: 'Net worth', c: 'var(--c1)', v: all.map(d => net[d] || null), w: 2 }, { n: 'Brokerage', c: 'var(--c2)', v: all.map(d => brk[d] || null), w: 2 }] };
   }
   function drawNW() {
     const box = $('kNW'); if (!box) return;
-    const D = nwSeries(), names = [['n', 'Net worth', 'var(--c1)'], ['b', 'Brokerage', 'var(--c2)']];
-    const ctl = `<div class="kg-chips" style="margin:0;">${['1M', '6M', '1Y', 'All'].map(x => `<button type="button" class="kg-btn${x === nwRange ? ' main' : ''}" data-knr="${x}" aria-pressed="${x === nwRange}">${x}</button>`).join('')}</div>
-      <div class="leg">${names.map(([, n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}</div>`;
-    if (D.length < 2) { box.innerHTML = ctl + `<p class="kg-sub">${L('Not enough days yet.', 'Chưa đủ ngày.')}</p>`; return; }
-    const W = Math.max(280, box.clientWidth), H = 230, l = 52, rt = 12, tp = 10, bt = 24, vals = D.flatMap(x => [x.b, x.n]).filter(v => v > 0);
-    let lo = Math.min(...vals), hi = Math.max(...vals); const raw = (hi - lo || hi * 0.1) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map(z => z * mag).find(z => z >= raw);
-    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step; if (hi === lo) hi += step;
-    const t0 = noon(D[0].d), t1 = noon(D[D.length - 1].d), X = d => l + (noon(d) - t0) / (t1 - t0) * (W - l - rt), Y = v => tp + (hi - v) / (hi - lo) * (H - tp - bt);
-    const fx = window._fxRate || 1, short = v => { v *= fx; const a = Math.abs(v); return a >= 1e6 ? (v / 1e6).toFixed(2).replace(/0$/, '') + 'M' : a >= 1e3 ? Math.round(v / 1e3) + 'K' : Math.round(v) + ''; };
-    let g = ''; for (let v = lo; v <= hi + step / 2; v += step) g += `<line class="gl" x1="${l}" x2="${W - rt}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end">${short(v)}</text>`;
-    const nt = Math.min(5, D.length), long = t1 - t0 > 200 * DAY; for (let i = 0; i < nt; i++) { const d = D[Math.round(i * (D.length - 1) / (nt - 1))].d; g += `<text x="${X(d)}" y="${H - 6}" text-anchor="${i ? i === nt - 1 ? 'end' : 'middle' : 'start'}">${new Date(noon(d)).toLocaleDateString(L('en-US', 'vi-VN'), long ? { month: 'short', year: '2-digit' } : { month: 'short', day: 'numeric' })}</text>`; }
-    names.slice().reverse().forEach(([k, , c]) => { const a = D.filter(x => x[k]); if (!a.length) return; const z = a[a.length - 1];
-      g += `<path class="ln" style="stroke:${c}" d="${a.map((x, i) => (i ? 'L' : 'M') + X(x.d).toFixed(1) + ' ' + Y(x[k]).toFixed(1)).join('')}"/><circle cx="${X(z.d)}" cy="${Y(z[k])}" r="4.5" style="fill:${c};stroke:var(--k-surface, var(--bg-secondary));stroke-width:2"/>`; });
-    const firstN = D.find(x => x.n), rows = D.slice(-15).reverse();
-    box.innerHTML = ctl + `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Net worth and brokerage over time">${g}<line id="kNWx" y1="${tp}" y2="${H - bt}" style="stroke:var(--k-muted, var(--text-secondary));stroke-width:1" visibility="hidden"/></svg><div class="tip" hidden></div>
-      <p class="kg-sub">${firstN ? L('Net worth is recorded from ', 'Net worth được ghi từ ngày ') + dLabel(Object.keys(NH).sort()[0]) + L(', one point per trading day. Brokerage uses the history this app already had.', ', mỗi ngày giao dịch một điểm. Brokerage dùng lịch sử app đã có sẵn.') : L('Net worth starts recording once the 401k app is connected.', 'Net worth bắt đầu ghi khi kết nối 401k app.')}</p>
-      <details><summary class="kg-sub" style="cursor:pointer;">${L('Last 15 days as a table', '15 ngày gần nhất dạng bảng')}</summary><table><tr><th>${L('Date', 'Ngày')}</th><th>Net worth</th><th>Brokerage</th></tr>${rows.map(x => `<tr><td>${dLabel(x.d)}</td><td>${x.n ? money0(x.n) + (x.e ? ' (est.)' : '') : '—'}</td><td>${x.b ? money0(x.b) : '—'}</td></tr>`).join('')}</table></details>`;
+    const P1 = nwMode === 'pct', kind = nwRange === '1D' ? 'i' : ['3Y', '5Y', 'ALL'].includes(nwRange) ? 'w' : 'd';
+    if (P1 && !pxBusy[kind] && !(pxErr && drawNW._e && Date.now() - drawNW._e < 6e4) && (!px[kind] || Date.now() - px[kind].at > (kind === 'i' ? 18e4 : 6e5))) { drawNW._e = Date.now(); loadPx(kind); }
+    const D = P1 ? compare(nwRange) : dollars(nwRange), fmtV = v => P1 ? pct(v) : money0(v), loc = L('en-US', 'vi-VN');
+    const last = v => { for (let i = v.length - 1; i >= 0; i--) if (v[i] != null) return i; return -1; };
+    const btn = (at, v, cur, t) => `<button type="button" class="kg-btn${v === cur ? ' main' : ''}" ${at}="${v}" aria-pressed="${v === cur}">${t}</button>`;
+    const ctl = `<div style="display:flex;flex-wrap:wrap;gap:8px 18px;"><div class="kg-chips nwb" style="margin:0;">${btn('data-knm', 'pct', nwMode, L('% vs market', '% so với thị trường'))}${btn('data-knm', 'usd', nwMode, L('$ value', 'Giá trị $'))}</div>
+      <div class="kg-chips nwb" style="margin:0;">${RANGES.map(x => btn('data-knr', x, nwRange, x)).join('')}</div></div>`;
+    if (!D || D.X.length < 2) { box.innerHTML = ctl + `<p class="kg-sub" role="status" style="min-height:200px;padding-top:16px;">${P1 && !D ? pxErr && !pxBusy[kind] ? L('Could not load prices. Pick a range to try again.', 'Không tải được giá. Bấm một mốc thời gian để thử lại.') : L('Loading prices…', 'Đang tải giá…') : L('Not enough days yet.', 'Chưa đủ ngày.')}</p>`; return; }
+    const leg = `<div class="leg">${D.lines.map(z => { const i = last(z.v); return `<span><i style="background:${z.c}"></i>${z.n} <b>${i < 0 ? '—' : P1 ? fmtV(z.v[i]) : '<span class="kg-money">' + fmtV(z.v[i]) + '</span>'}</b></span>`; }).join('')}</div>`;
+    const W = Math.max(280, box.clientWidth), H = 260, l = 52, rt = 14, tp = 10, bt = 24, vals = D.lines.flatMap(z => z.v).filter(v => v != null); if (P1) vals.push(0);
+    let lo = Math.min(...vals), hi = Math.max(...vals); const raw = (hi - lo || Math.abs(hi) * 0.1 || 1) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map(z => z * mag).find(z => z >= raw * 0.999);
+    lo = Math.floor(lo / step + 1e-9) * step; hi = Math.ceil(hi / step - 1e-9) * step; if (hi <= lo) hi = lo + step;
+    // trading days are evenly spaced, so weekends and nights leave no gaps
+    const N = D.X.length, X = i => l + i / (N - 1) * (W - l - rt), Y = v => tp + (hi - v) / (hi - lo) * (H - tp - bt);
+    const fx = window._fxRate || 1, short = v => { if (P1) return (Math.abs(v) < 1e-9 ? '0' : (v > 0 ? '+' : '') + (step < 1 ? v.toFixed(step < 0.1 ? 2 : step % 0.1 > 0.001 && step % 0.1 < 0.099 ? 2 : 1) : Math.abs(step % 1) > 0.01 ? v.toFixed(1) : v.toFixed(0))) + '%'; v *= fx; const a = Math.abs(v); return a >= 1e6 ? (v / 1e6).toFixed(2).replace(/0$/, '') + 'M' : a >= 1e3 ? +(v / 1e3).toFixed(step < 1e3 ? 1 : 0) + 'K' : Math.round(v) + ''; };
+    let g = ''; for (let n = 0; lo + n * step <= hi + step / 2; n++) { const v = lo + n * step; g += `<line class="gl${P1 && Math.abs(v) < 1e-9 ? ' zero' : ''}" x1="${l}" x2="${W - rt}" y1="${Y(v)}" y2="${Y(v)}"/><text${P1 ? '' : ' class="m"'} x="${l - 6}" y="${Y(v) + 4}" text-anchor="end">${short(v)}</text>`; }
+    const span = D.X[N - 1] - D.X[0], intr = P1 && nwRange === '1D', when = t => intr ? new Date(t).toLocaleTimeString(loc, { hour: 'numeric', minute: '2-digit' }) : new Date(t).toLocaleDateString(loc, span > 200 * DAY ? { month: 'short', year: '2-digit' } : { month: 'short', day: 'numeric' });
+    const nt = Math.min(W < 480 ? 4 : 6, N); for (let i = 0; i < nt; i++) { const k = Math.round(i * (N - 1) / (nt - 1)); g += `<text x="${X(k)}" y="${H - 6}" text-anchor="${i ? i === nt - 1 ? 'end' : 'middle' : 'start'}">${when(D.X[k])}</text>`; }
+    D.lines.slice().reverse().forEach(z => { const i = last(z.v); if (i < 0) return; let d = '', pen = false; z.v.forEach((v, k) => { if (v == null) return; d += (pen ? 'L' : 'M') + X(k).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; });
+      g += `<path class="ln" style="stroke:${z.c};stroke-width:${z.w}" d="${d}"/><circle cx="${X(i)}" cy="${Y(z.v[i])}" r="4.5" style="fill:${z.c};stroke:var(--k-surface, var(--bg-secondary));stroke-width:2"/>`; });
+    const full = t => intr ? new Date(t).toLocaleString(loc, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : new Date(t).toLocaleDateString(loc, { month: 'short', day: 'numeric', year: 'numeric' });
+    const step2 = Math.max(1, Math.ceil(N / 15)), rows = []; for (let i = N - 1; i >= 0; i -= step2) rows.push(i);
+    const wasOpen = box.querySelector('details') && box.querySelector('details').open;
+    box.innerHTML = ctl + leg + `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${P1 ? 'Percent change: my portfolio, S&amp;P 500, Nasdaq and Dow' : 'Net worth and brokerage value'}">${g}<line id="kNWx" y1="${tp}" y2="${H - bt}" style="stroke:var(--k-muted, var(--text-secondary));stroke-width:1" visibility="hidden"/></svg><div class="tip" hidden></div>
+      <p class="kg-sub">${P1 ? (nwRange === '1D' ? L('Brokerage and Roth holdings. ', 'Gồm brokerage và Roth. ') : L('Brokerage and Roth holdings, dividends included. ', 'Gồm brokerage và Roth, có tính cổ tức. ')) + L('Deposits are not counted as gains. 401(k) and 529 have no daily price history, so they are not in this line. ', 'Tiền nạp thêm không tính là lời. 401(k) và 529 không có lịch sử giá hằng ngày nên không nằm trong đường này. ') : ''}${D.note}</p>
+      <details${wasOpen ? ' open' : ''}><summary class="kg-sub" style="cursor:pointer;">${L('Show as a table', 'Xem dạng bảng')}</summary><div style="overflow-x:auto;"><table class="${P1 ? '' : 'm'}"><tr><th>${L('Date', 'Ngày')}</th>${D.lines.map(z => `<th>${z.n}</th>`).join('')}</tr>${rows.map(i => `<tr><td>${full(D.X[i])}</td>${D.lines.map(z => `<td>${z.v[i] == null ? '—' : fmtV(z.v[i])}</td>`).join('')}</tr>`).join('')}</table></div></details>`;
     const svg = box.querySelector('svg'), tip = box.querySelector('.tip'), cr = $('kNWx');
-    svg.onpointermove = e => { const R = svg.getBoundingClientRect(), px = (e.clientX - R.left) / R.width * W; let b = D[0]; D.forEach(x => { if (Math.abs(X(x.d) - px) < Math.abs(X(b.d) - px)) b = x; });
-      cr.setAttribute('x1', X(b.d)); cr.setAttribute('x2', X(b.d)); cr.setAttribute('visibility', 'visible'); tip.hidden = false;
-      tip.innerHTML = `<b>${new Date(noon(b.d)).toLocaleDateString(L('en-US', 'vi-VN'), { month: 'short', day: 'numeric', year: 'numeric' })}</b>` + names.map(([k, n]) => b[k] ? `<br>${n}: ${money0(b[k])}${k === 'n' && b.e ? ' (est.)' : ''}` : '').join('');
-      const lx = X(b.d) / W * R.width; tip.style.top = (R.top - box.getBoundingClientRect().top + 8) + 'px'; tip.style.left = (lx > R.width / 2 ? lx - tip.offsetWidth - 10 : lx + 10) + 'px'; };
+    svg.onpointermove = e => { const R = svg.getBoundingClientRect(), i = Math.max(0, Math.min(N - 1, Math.round(((e.clientX - R.left) / R.width * W - l) / (W - l - rt) * (N - 1))));
+      cr.setAttribute('x1', X(i)); cr.setAttribute('x2', X(i)); cr.setAttribute('visibility', 'visible'); tip.hidden = false; tip.classList.toggle('m', !P1);
+      tip.innerHTML = `<b>${full(D.X[i])}</b>` + D.lines.map(z => z.v[i] == null ? '' : `<br><i style="background:${z.c}"></i>${z.n}: ${fmtV(z.v[i])}${D.est && D.est[i] && z.n === 'Net worth' ? ' (est.)' : ''}`).join('');
+      const lx = X(i) / W * R.width; tip.style.top = (R.top - box.getBoundingClientRect().top + 8) + 'px'; tip.style.left = (lx > R.width / 2 ? lx - tip.offsetWidth - 10 : lx + 10) + 'px'; };
     svg.onpointerleave = () => { tip.hidden = true; cr.setAttribute('visibility', 'hidden'); };
   }
 
@@ -27580,7 +27662,7 @@ body.privacy-mode #kNW svg text, body.privacy-mode #kNW td + td, body.privacy-mo
     const w = worth(), att = attention(w), closed = !!lsGet('kGlanceClosed', false), shown = showAll ? att : att.slice(0, 3);
     const off = PARTS.filter(([k]) => w.v[k] == null).length > 0;
     const html = `<div class="kg-head"><div class="kg-title">${L('At a glance', 'Tóm tắt')}${closed ? ` <span class="kg-sub">${M0(w.total)} · ${att.length} ${L('to check', 'việc cần xem')}</span>` : ''}</div>
-      <div class="kg-chips" style="margin:0;">${closed ? '' : `<button type="button" class="kg-btn" data-knwc aria-expanded="${!!nwOpen}">${L('Net worth chart', 'Biểu đồ Net worth')}</button>`}<button type="button" class="kg-btn" data-kclose aria-expanded="${!closed}">${closed ? L('Show', 'Mở') : L('Hide', 'Thu gọn')}</button></div></div>` + (closed ? '' :
+      <div class="kg-chips" style="margin:0;">${closed ? '' : `<button type="button" class="kg-btn" data-knwc aria-expanded="${!!nwOpen}">${L('Performance chart', 'Biểu đồ hiệu suất')}</button>`}<button type="button" class="kg-btn" data-kclose aria-expanded="${!closed}">${closed ? L('Show', 'Mở') : L('Hide', 'Thu gọn')}</button></div></div>` + (closed ? '' :
       `<div class="kg-body"><div><div class="kg-lbl">Net worth</div><div class="kg-big">${M0(w.total)}</div><div class="kg-sub">${signed0(w.today)} ${L('today', 'hôm nay')}</div>
         <div class="kg-boxes">${PARTS.map(([k, en, vi]) => w.v[k] == null ? '' : `<button type="button" class="kg-box" data-knw="${k}" aria-pressed="${!!w.on[k]}"><span class="kg-bl">${L(en, vi)}</span><span class="kg-bv">${M0(w.v[k])}</span>${w.on[k] ? ((k === 'k401' && w.s4 && w.s4.estimated) || (k === 'p529' && w.s5 && w.s5.estimated) ? `<span class="kg-bs">${L('Estimated', 'Ước tính')}</span>` : '') : `<span class="kg-bs">${L('Not counted', 'Không tính')}</span>`}</button>`).join('')}
         ${w.etf.n ? `<div class="kg-box info"><span class="kg-bl">ETFs</span><span class="kg-bv">${M0(w.etf.v)}</span><span class="kg-bs">${signed0(w.etf.d)} ${L('today', 'hôm nay')}<br>${L('part of Brokerage', 'nằm trong Brokerage')}</span></div>` : ''}</div>
@@ -27602,7 +27684,7 @@ body.privacy-mode #kNW svg text, body.privacy-mode #kNW td + td, body.privacy-mo
     el.textContent = L('With your 401(k): ', 'Tính cả 401(k): ') + ((w.v.brk + w.v.k401) / (g / Math.pow(1 + r, y)) * 100).toFixed(0) + '%';
   }
   document.addEventListener('click', async e => {
-    const b = e.target.closest && e.target.closest('[data-kd],[data-kda],[data-kdn],[data-kprof],[data-knw],[data-kclose],[data-kall],[data-khow],[data-kest],[data-knwc],[data-knr]'); if (!b) return;
+    const b = e.target.closest && e.target.closest('[data-kd],[data-kda],[data-kdn],[data-kprof],[data-knw],[data-kclose],[data-kall],[data-khow],[data-kest],[data-knwc],[data-knr],[data-knm]'); if (!b) return;
     const D = b.dataset;
     if (D.kd != null) { const [id, ex, ...pl] = D.kd.split('|'); openDist(id, ex, pl.join('|')); }
     else if (D.kda != null) { const [s, ex, nav] = D.kda.split('|'); openAddDist(s, ex, nav); }
@@ -27613,7 +27695,7 @@ body.privacy-mode #kNW svg text, body.privacy-mode #kNW td + td, body.privacy-mo
     else if (D.khow != null) openHow();
     else if (D.kest != null) { P.est401 = P.est401 === false; if (window.k401Refresh) window.k401Refresh(); render(); pushProfile(); }
     else if (D.knwc != null) { nwOpen = !nwOpen; lsSet('kNWOpen', nwOpen); render(); }
-    else if (D.knr != null) { nwRange = D.knr; lsSet('kNWRange', nwRange); drawNW(); }
+    else if (D.knr != null || D.knm != null) { if (D.knr) { nwRange = D.knr; lsSet('kNWRange', nwRange); } else { nwMode = D.knm; lsSet('kNWMode', nwMode); } drawNW._e = 0; drawNW(); const f = document.querySelector(D.knr ? '[data-knr="' + D.knr + '"]' : '[data-knm="' + D.knm + '"]'); if (f) f.focus({ preventScroll: true }); }
     else if (D.kall != null) { showAll = !showAll; render(); }
   });
 
@@ -27770,7 +27852,7 @@ body.privacy-mode #kNW svg text, body.privacy-mode #kNW td + td, body.privacy-mo
     setTimeout(refreshWhy, 4000);
     setInterval(() => { if (!document.hidden && T().userId) { refreshWhy(); refreshDist().then(render); refreshEst().then(recordNH); } }, 6e5);
   }
-  window.KGlance = { render, why: () => why }; window.KNet = { record: recordNH, data: () => NH }; window.KTools = { open: openPalette }; window.KProfile = { open: openProfile, apply: applyProfile };
+  window.KGlance = { render, why: () => why }; window.KNet = { record: recordNH, data: () => NH, compare, dollars, load: loadPx }; window.KTools = { open: openPalette }; window.KProfile = { open: openProfile, apply: applyProfile };
   if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
 })();
 </script>
