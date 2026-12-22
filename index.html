@@ -27968,6 +27968,28 @@ body.privacy-mode #kNW svg text.m, body.privacy-mode #kNW table.m td + td, body.
 }
 body.privacy-mode #scanr-overlay .scanr-usd{filter:blur(6px)}
 </style>
+<script id="k401-limits">
+/* 401(k) limits, one row per year (irs.gov). Switches by itself on January 1. Each fall: add the new year's row.
+   Page texts and translations are written with the 2026 numbers; k401Text swaps in the current year's. */
+window.k401Lim = function () {
+  var T = { 2026: { base: 24500, cu: 8000, scu: 11250 }, 2027: { base: 25500, cu: 8500, scu: 11750 } };
+  var y = Math.min(2027, Math.max(2026, new Date().getFullYear()));
+  return Object.assign({ year: y }, T[y]);
+};
+window.k401Text = function (s) {
+  var L = window.k401Lim(); if (L.year === 2026 || !/\$(24,500|32,500|35,750)|2026 IRS|IRS 2026|401k.*\(2026\)/.test(s)) return s;
+  var f = function (n) { return '$' + n.toLocaleString('en-US'); };
+  var m = { '$24,500': f(L.base), '$32,500': f(L.base + L.cu), '$35,750': f(L.base + L.scu), '$8,000': f(L.cu), '$11,250': f(L.scu), '2026': String(L.year) };
+  return s.replace(/\$24,500|\$32,500|\$35,750|\$8,000|\$11,250|2026/g, function (x) { return m[x]; });
+};
+(function () {
+  var tab = document.getElementById('target62-tab'), a = document.getElementById('t62Contrib401k');
+  if (a && a.value === '23,500') a.value = window.k401Lim().base.toLocaleString('en-US');
+  if (!tab) return;
+  var w = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT), n;
+  while ((n = w.nextNode())) { var t = window.k401Text(n.data); if (t !== n.data) n.data = t; }
+})();
+</script>
 <script>
 /* ═══ Language: English (default) / Tiếng Việt ═══
    Translates visible text in place, only while Vietnamese is on; the English page is untouched.
@@ -28999,7 +29021,7 @@ Scans all your holdings: price, 1D/5D moves, earnings in the next 7 days, weight
 Daily Review — Quick Scan + Deep Dive¦Đánh giá hằng ngày — quét nhanh + phân tích sâu`;
   const exact = new Map(), lower = new Map(), toEn = new Map();
   DICT.trim().split('\n').forEach(l => {
-    const [en, vi] = l.split('¦');
+    const [en, vi] = window.k401Text(l).split('¦');
     exact.set(en, vi);
     const k = en.toLowerCase();
     if (!lower.has(k)) lower.set(k, vi);
@@ -31140,9 +31162,9 @@ window.stCalcTax = function(id) {
 
   // ── IRS 2026 contribution limits (mirrors the Pi dashboard's T62 module) ──
   const T62_LIMITS = {
-    base:        24500,  // standard employee elective deferral limit (2026)
-    catchup_50:   8000,  // catch-up for age 50-59 and 64+ (2026)
-    catchup_6063:11250,  // SECURE 2.0 super catch-up ages 60-63 (2026)
+    get base()         { return window.k401Lim().base; },  // standard employee elective deferral limit
+    get catchup_50()   { return window.k401Lim().cu; },    // catch-up for age 50-59 and 64+
+    get catchup_6063() { return window.k401Lim().scu; },   // SECURE 2.0 super catch-up ages 60-63
   };
   // Total by bracket: under 50 = $24,500 | 50-59 = $32,500 | 60-63 = $35,750 | 64+ = $32,500
 
@@ -31458,7 +31480,7 @@ window.stCalcTax = function(id) {
         '60to63':  'Age 60–63: $35,750/yr max (SECURE 2.0)',
         '64plus':  'Age 64+: $32,500/yr max',
       };
-      bracketEl.textContent = '→ ' + (bracketLabels[ageBracket] || '');
+      bracketEl.textContent = '→ ' + window.k401Text(bracketLabels[ageBracket] || '');
     }
 
     const inputs = {
@@ -31485,7 +31507,7 @@ window.stCalcTax = function(id) {
     document.getElementById('t62Age').value        = '40';
     document.getElementById('t62Target').value     = '62';
     document.getElementById('t62Worth').value      = '';
-    document.getElementById('t62Contrib401k').value= '23,500';
+    document.getElementById('t62Contrib401k').value= window.k401Lim().base.toLocaleString('en-US');
     document.getElementById('t62ContribBrok').value= '2,500';
     document.getElementById('t62Return').value     = '7';
     document.getElementById('t62Goal').value       = '3,000,000';
@@ -31542,14 +31564,14 @@ window.calc401kOptimizerSecure = function() {
   const isGettingMatch = currContrib >= contribForFullMatch;
 
   // Optimal contribution
-  const optimalContrib = Math.min(limit2025, Math.max(contribForFullMatch, currContrib));
+  const optimalContrib = limit2025;   // every use below is labelled "max out"
   const monthlyOptimal = optimalContrib / 12;
-  const monthlyGap     = (optimalContrib - currContrib) / 12;
+  const monthlyGap     = Math.max(0, optimalContrib - currContrib) / 12;
 
   // Tax savings estimate (assumes 24% bracket)
   const taxBracket     = salary > 200000 ? 0.32 : salary > 100000 ? 0.24 : salary > 50000 ? 0.22 : 0.12;
   const taxSavings     = (acctType === 'roth') ? 0 : currContrib * taxBracket;
-  const additionalTaxSavings = (optimalContrib - currContrib) * taxBracket;
+  const additionalTaxSavings = (acctType === 'roth') ? 0 : Math.max(0, optimalContrib - currContrib) * taxBracket;
 
   // Progress to limit
   const pctOfLimit = Math.min((currContrib / limit2025) * 100, 100);
@@ -31564,7 +31586,7 @@ window.calc401kOptimizerSecure = function() {
       <!-- IRS Limit Progress -->
       <div style="margin-bottom:16px;">
         <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
-          <span style="color:var(--text-secondary);">Progress to 2026 IRS Limit</span>
+          <span style="color:var(--text-secondary);">Progress to ${window.k401Lim().year} IRS Limit</span>
           <span style="font-weight:700;">$${currContrib.toLocaleString('en-US',{maximumFractionDigits:0})} / $${limit2025.toLocaleString('en-US',{maximumFractionDigits:0})}</span>
         </div>
         <div style="background:var(--bg-secondary);border-radius:4px;height:8px;">
